@@ -7,18 +7,26 @@
   "The final macOS graphical frame hidden to keep Glassmacs running.")
 
 (defun glassmacs--show-hidden-final-frame ()
-  "Show the retained final frame, returning non-nil when it is live."
+  "Restore the retained final frame; report success only if visible.
+If the Cocoa show operation fails, retain the frame so the reopen
+caller can create a replacement instead of claiming a hidden success."
   (let ((frame glassmacs--hidden-final-frame))
     (cond
      ((not (frame-live-p frame))
       (setq glassmacs--hidden-final-frame nil)
       nil)
      (t
-      (setq glassmacs--hidden-final-frame nil)
+      ;; A closed fullscreen Cocoa frame can remain hidden even after
+      ;; make-frame-visible; restore it to windowed mode before showing.
+      (when (and (frame-parameter frame 'fullscreen)
+                 (not (eq (frame-visible-p frame) t)))
+        (set-frame-parameter frame 'fullscreen nil))
       (unless (eq (frame-visible-p frame) t)
         (make-frame-visible frame))
-      (select-frame-set-input-focus frame)
-      t))))
+      (when (eq (frame-visible-p frame) t)
+        (setq glassmacs--hidden-final-frame nil)
+        (select-frame-set-input-focus frame)
+        t)))))
 
 (defun glassmacs--macos-graphical-frames ()
   "Return live graphical frames in the current macOS Emacs process."
@@ -120,6 +128,8 @@ for a distinct untitled buffer."
   (interactive)
   (unless (and (eq system-type 'darwin)
                (glassmacs--show-hidden-final-frame))
+    ;; Do not treat the retained frame's liveness as visibility: the
+    ;; fallback must create a usable window if Cocoa failed to reveal it.
     (make-frame-command)))
 
 (defun glassmacs-open-preferences ()
@@ -305,6 +315,13 @@ does not provide a native macOS print dialog."
   (when (eq system-type 'darwin)
     (define-key global-map [ns-new-frame] #'glassmacs-reopen)))
 
+(defun glassmacs--install-native-quit-event-handler ()
+  "Make Cocoa's quit event use Glassmacs's reviewed quit path.
+This preserves the Save/Discard/Cancel transaction for Dock and native
+application menu quits, not only Command-Q in the Hybrid key profile."
+  (when (eq system-type 'darwin)
+    (define-key global-map [ns-power-off] #'glassmacs-recovery-quit)))
+
 (defun glassmacs--load-native-reopen-bridge ()
   "Load the bundled Cocoa application-reopen callback when available.
 This runs while `glassmacs' is being required, so a failure here must not
@@ -353,9 +370,11 @@ Return non-nil only when the module was loaded."
               #'glassmacs--reveal-frame-after-windowless-command)
     (with-eval-after-load 'ns-win
       (glassmacs--install-reopen-event-handler)
+      (glassmacs--install-native-quit-event-handler)
       (glassmacs--install-native-preferences-command))
     (when (featurep 'ns-win)
       (glassmacs--install-reopen-event-handler)
+      (glassmacs--install-native-quit-event-handler)
       (glassmacs--install-native-preferences-command))
     (glassmacs--load-native-reopen-bridge)
     (add-hook 'after-make-frame-functions
