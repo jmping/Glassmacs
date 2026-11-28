@@ -401,22 +401,37 @@ class Harness:
             emacs.wait("(> (glassmacs-acceptance-visible-frames) 0)", what, timeout=timeout)
             return
         except Failure as first:
-            evidence = {
-                "lifecycle trace": self.lifecycle_trace(),
-                "lisp calls after Dock click": emacs.eval("glassmacs-acceptance-calls"),
-                "frames": emacs.eval("(glassmacs-acceptance-frames)"),
-            }
-            emacs.eval("(setq glassmacs-acceptance-calls nil)")
-            apple_event = run(["osascript", "-e",
-                               f'tell application id "{self.bundle_id()}" to reopen'],
-                              timeout=30, check=False)
-            evidence["reopen Apple Event osascript"] = {
-                "status": apple_event.returncode,
-                "output": (apple_event.stdout + apple_event.stderr).strip()}
-            time.sleep(5)
-            evidence["visible after reopen Apple Event"] = emacs.eval(
-                "(glassmacs-acceptance-visible-frames)")
-            evidence["lisp calls after reopen Apple Event"] = emacs.eval("glassmacs-acceptance-calls")
+            evidence = {"lifecycle trace": self.lifecycle_trace(),
+                        "initial failure": str(first)}
+            # The original failure can reflect a blocked process filter.
+            # Diagnostics must never block indefinitely or hide that failure.
+            def diagnostic(name, form):
+                try:
+                    evidence[name] = emacs.eval(form, timeout=4)
+                except Exception as error:  # noqa: BLE001 - post-failure only
+                    evidence[name] = f"unavailable: {error}"
+
+            diagnostic("lisp calls after reopen", "glassmacs-acceptance-calls")
+            diagnostic("frames", "(glassmacs-acceptance-frames)")
+            diagnostic("hidden retained frame",
+                       "(and (frame-live-p glassmacs--hidden-final-frame) "
+                       "(list :visible (frame-visible-p glassmacs--hidden-final-frame) "
+                       ":fullscreen (frame-parameter glassmacs--hidden-final-frame 'fullscreen)))")
+            diagnostic("reset trace", "(setq glassmacs-acceptance-calls nil)")
+            try:
+                apple_event = run(["osascript", "-e",
+                                   f'tell application id "{self.bundle_id()}" to reopen'],
+                                  timeout=12, check=False)
+                evidence["reopen Apple Event osascript"] = {
+                    "status": apple_event.returncode,
+                    "output": (apple_event.stdout + apple_event.stderr).strip()}
+            except Exception as error:  # noqa: BLE001 - keep initial failure
+                evidence["reopen Apple Event osascript"] = f"unavailable: {error}"
+            time.sleep(1)
+            diagnostic("visible after reopen Apple Event",
+                       "(glassmacs-acceptance-visible-frames)")
+            diagnostic("lisp calls after reopen Apple Event",
+                       "glassmacs-acceptance-calls")
             evidence["lifecycle trace (all)"] = self.lifecycle_trace()
             raise Failure(f"{first}; evidence: {json.dumps(evidence)}")
 
