@@ -329,10 +329,13 @@ class Harness:
             return []
 
     def reopen(self, ctx):
-        """Reopen the running app as a Dock click does.  `open -a' on a
-        running app does not send the reopen event, so click the app's Dock
-        icon through System Events when Accessibility allows, else send the
-        same reopen Apple Event with AppleScript."""
+        """Try an actual Dock click, then fall back to a reopen Apple Event.
+
+        The Dock accessibility tree varies across macOS configurations.
+        Failure to locate its icon is *not* proof the app cannot reopen.
+        Record precisely which route worked; do not credit a fallback
+        Apple Event as a successful physical Dock click.
+        """
         if self.tty:
             raise NotRun("reopening from the Dock needs macOS")
         name = self.bundle_name()
@@ -341,13 +344,23 @@ class Harness:
                          f'tell application "System Events" to tell process "Dock" to '
                          f'click (first UI element of list 1 whose name is "{name}")'],
                         timeout=30, check=False)
-            ctx.method("reopen: Dock icon click (System Events)")
-            ctx.note(f"Dock click: status {click.returncode}, "
-                     f"output {(click.stdout + click.stderr).strip()!r}")
-        else:
-            run(["osascript", "-e", f'tell application id "{self.bundle_id()}" to reopen'],
-                timeout=30)
-            ctx.method("reopen: reopen Apple Event (AppleScript)")
+            if click.returncode == 0:
+                ctx.method("reopen: physical Dock icon click (System Events)")
+                ctx.note("Dock icon found and clicked through Accessibility")
+                return "dock"
+            ctx.note(f"Dock icon could not be clicked (status {click.returncode}): "
+                     f"{(click.stdout + click.stderr).strip()!r}; "
+                     "trying the equivalent explicit reopen Apple Event")
+        event = run(["osascript", "-e",
+                     f'tell application id "{self.bundle_id()}" to reopen'],
+                    timeout=30, check=False)
+        ctx.method("reopen: explicit Apple Event fallback (Dock UI NOT VERIFIED)")
+        ctx.note(f"Fallback reopen Apple Event: status {event.returncode}, "
+                 f"output {(event.stdout + event.stderr).strip()!r}")
+        if event.returncode:
+            raise Failure(f"Dock icon inaccessible and reopen Apple Event failed: "
+                          f"{event.stderr.strip()}")
+        return "apple-event"
 
     def wait_for_reopen(self, ctx, instance, what, timeout=20):
         """Reopen as the Dock does and wait for a visible window.  When none
@@ -690,22 +703,36 @@ class Harness:
         raise Failure("Could not identify the document and checkbox in the native quit dialog: "
                       f"{json.dumps({'texts': texts, 'checkboxes': checkbox_values}, ensure_ascii=False)}")
 
-    def wait_for_native_quit_dialog(self, pid, previous_document=None, timeout=15):
-        """Wait for a direct-AX snapshot of a new native quit dialog."""
+    def wait_for_native_quit_dialog(self, pid, previous_document=None,
+                                    previous_helper_pid=None, timeout=15):
+        """Wait for a *new* quit helper/dialog and matching document.
+
+        After clicking Save, the previous modal helper must terminate and
+        the next document's helper must appear. A still-visible first dialog
+        is not evidence of a second one; keep the two stages distinct.
+        """
         deadline = time.monotonic() + timeout
-        last_error = None
+        last_observation = "not yet probed"
         while time.monotonic() < deadline:
             try:
-                document, checkbox = self.native_quit_dialog_snapshot(pid)
-                if (checkbox in {"0", "1"} and
-                        (previous_document is None or document != previous_document)):
-                    return document, checkbox
+                helper_pid = self.native_quit_helper_pid()
+                if helper_pid is None:
+                    last_observation = "no quit helper process visible"
+                elif previous_helper_pid is not None and helper_pid == previous_helper_pid:
+                    last_observation = f"first quit helper PID {helper_pid} still present"
+                else:
+                    document, checkbox = self.native_quit_dialog_snapshot(pid)
+                    last_observation = (f"helper PID {helper_pid}, document {document!r}, "
+                                        f"checkbox {checkbox!r}")
+                    if (checkbox in {"0", "1"} and
+                            (previous_document is None or document != previous_document)):
+                        return document, checkbox
             except Failure as error:
-                last_error = str(error)
+                last_observation = str(error)
             time.sleep(0.25)
-        detail = f"; last query: {last_error}" if last_error else ""
-        raise Failure(f"Native quit dialog did not appear with a new document within "
-                      f"{timeout}s{detail}")
+        raise Failure(f"Timed out after {timeout}s waiting for the "
+                      f"{'next' if previous_document else 'first'} native quit dialog; "
+                      f"last observation: {last_observation}")
 
     def native_quit_checkbox(self, pid, action="read", button=None):
         """Read or operate native quit controls through direct AX queries."""
@@ -1404,9 +1431,11 @@ def quit_with_unsaved_document_asks(ctx):
     emacs = instance.emacs
     documents = {first.name: first, second.name: second}
 
-    def dialog_document(previous_document=None):
+    def dialog_document(previous_document=None, previous_helper_pid=None):
         name, checkbox_value = harness.wait_for_native_quit_dialog(
-            instance.pid, previous_document=previous_document)
+            instance.pid, previous_document=previous_document,
+            previous_helper_pid=previous_helper_pid,
+            timeout=35 if previous_document else 15)
         ctx.expect(name in documents,
                    f"Native quit dialog named unexpected document {name!r}")
         return documents[name], checkbox_value
@@ -1457,8 +1486,29 @@ def quit_with_unsaved_document_asks(ctx):
         ctx.note(f"Quit helper process: {harness.native_quit_helper_pid()!r}")
         raise
     ctx.expect(checkbox == "0", f"First dialog checkbox started as {checkbox}")
+    first_helper_pid = harness.native_quit_helper_pid()
+    ctx.note(f"First native quit dialog: document {saved_document.name}, "
+             f"helper PID {first_helper_pid}")
     harness.native_quit_checkbox(instance.pid, "button", "Save")
-    remaining_document, checkbox = dialog_document(previous_document=saved_document.name)
+    ctx.note(f"Clicked Save in first quit dialog (helper PID {first_helper_pid}); "
+             "awaiting independent second modified-document review")
+    try:
+        remaining_document, checkbox = dialog_document(
+            previous_document=saved_document.name,
+            previous_helper_pid=first_helper_pid)
+    except Failure as error:
+        ctx.note(f"Second quit dialog failed: {error}")
+        ctx.note(f"First saved document bytes: {saved_document.read_bytes()!r}")
+        ctx.note(f"Second document unchanged bytes: "
+                 f"{next(doc for doc in (first, second) if doc != saved_document).read_bytes()!r}")
+        ctx.note(f"Current native helper PID: {harness.native_quit_helper_pid()!r}")
+        ctx.note(f"App still running: {instance.alive()}")
+        try:
+            ctx.note(f"Emacs prompt after Save: "
+                     f"{emacs.eval('(glassmacs-acceptance-prompt)', timeout=5)!r}")
+        except Failure as diagnostic_error:
+            ctx.note(f"Emacs driver not replying after Save: {diagnostic_error}")
+        raise
     ctx.expect(checkbox == "0", f"Second document checkbox started as {checkbox}")
     ctx.expect(remaining_document != saved_document,
                "Save did not advance to the other modified document")
