@@ -53,7 +53,9 @@ does not disable Git, TRAMP, VC or repository inspection for user files."
   "Avoid blocking the Cocoa event loop on upstream Emacs Git metadata.
 Preserve version/build information embedded by the upstream Emacs build."
   (when (glassmacs--packaged-emacs-p)
-    (require 'version)
+    ;; version.el is an internal Emacs library and does not provide the
+    ;; `version' feature on every supported Emacs build (notably 29.x).
+    (load "version" t t)
     (dolist (function '(emacs-repository-version-git
                         emacs-repository-branch-git))
       (when (fboundp function)
