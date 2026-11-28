@@ -947,11 +947,17 @@ class Harness:
         return f"Direct AX report saved to {report_path.name}: {output[:6000]}"
 
     def close_native_quit_alert(self, pid):
-        """Close the native panel with its AX close button; this must cancel."""
-        helper_pid = self.native_quit_helper_pid()
+        """Close only the previously verified native panel (Cancel)."""
+        helper_pid = getattr(self, "_verified_quit_helper_pid", None)
         if helper_pid is None:
-            raise Failure(f"Could not resolve GlassmacsQuitAlert process for PID {pid}")
+            raise Failure("No Accessibility-verified native quit dialog; "
+                          "refusing to close an unverified helper")
+        if helper_pid not in self.native_quit_helper_pids():
+            self._verified_quit_helper_pid = None
+            raise Failure(f"Verified native quit helper PID {helper_pid} exited "
+                          "before its close control could be used")
         self.native_quit_ax_action(helper_pid, "close")
+        self._verified_quit_helper_pid = None
 
     def menu_item_shortcut(self, pid, menu_title, item_title):
         """Read Cocoa Emacs's tab-separated shortcut from System Events names."""
