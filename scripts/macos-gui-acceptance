@@ -1538,8 +1538,9 @@ def quit_with_unsaved_document_asks(ctx):
             ctx.note(f"Emacs prompt after Save: "
                      f"{emacs.eval('(glassmacs-acceptance-prompt)', timeout=5)!r}")
             remaining = next(doc for doc in (first, second) if doc != saved_document)
+            modified_form = f"(buffer-modified-p (find-buffer-visiting {el(remaining)}))"
             ctx.note(f"Second buffer still modified after Save: "
-                     f"{emacs.eval(f'(buffer-modified-p (find-buffer-visiting {el(remaining)}))', timeout=5)!r}")
+                     f"{emacs.eval(modified_form, timeout=5)!r}")
         except Failure as diagnostic_error:
             ctx.note(f"Emacs driver not replying after Save: {diagnostic_error}")
         raise
