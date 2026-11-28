@@ -32,6 +32,34 @@ applies the same policy and must be kept in sync."
 
 (glassmacs--configure-native-compilation)
 
+(defun glassmacs--packaged-emacs-p ()
+  "Whether this Emacs is running out of the validated macOS app layout."
+  (and (eq system-type 'darwin)
+       (file-readable-p
+        (expand-file-name "../../Info.plist" data-directory))))
+
+(defun glassmacs--skip-upstream-repository-probe (&rest _args)
+  "Do not query Git for the *Emacs source tree* in a packaged application.
+GNU Emacs 31.1's `version.el' synchronously starts Git for these metadata
+queries; a packaged release has no live source checkout to inspect.  This
+does not disable Git, TRAMP, VC or repository inspection for user files."
+  nil)
+
+(defun glassmacs--configure-packaged-repository-probes ()
+  "Avoid blocking the Cocoa event loop on upstream Emacs Git metadata.
+Preserve version/build information embedded by the upstream Emacs build."
+  (when (glassmacs--packaged-emacs-p)
+    (require 'version)
+    (dolist (function '(emacs-repository-version-git
+                        emacs-repository-branch-git))
+      (when (fboundp function)
+        (unless (advice-member-p #'glassmacs--skip-upstream-repository-probe
+                                 function)
+          (advice-add function :override
+                      #'glassmacs--skip-upstream-repository-probe))))))
+
+(glassmacs--configure-packaged-repository-probes)
+
 (defvar glassmacs-root
   (file-name-directory (or load-file-name buffer-file-name))
   "Directory containing the Glassmacs configuration.")
