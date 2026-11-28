@@ -305,13 +305,6 @@ does not provide a native macOS print dialog."
   (when (eq system-type 'darwin)
     (define-key global-map [ns-new-frame] #'glassmacs-reopen)))
 
-(defun glassmacs--install-native-quit-event-handler ()
-  "Route Cocoa's application-quit event directly through document review.
-Emacs's default native Quit event must not bypass the explicit Glassmacs
-Save/Don't Save/Cancel coordinator; batch Emacs is unaffected."
-  (when (eq system-type 'darwin)
-    (define-key global-map [ns-power-off] #'glassmacs-recovery-quit)))
-
 (defun glassmacs--load-native-reopen-bridge ()
   "Load the bundled Cocoa application-reopen callback when available.
 This runs while `glassmacs' is being required, so a failure here must not
@@ -360,11 +353,9 @@ Return non-nil only when the module was loaded."
               #'glassmacs--reveal-frame-after-windowless-command)
     (with-eval-after-load 'ns-win
       (glassmacs--install-reopen-event-handler)
-      (glassmacs--install-native-quit-event-handler)
       (glassmacs--install-native-preferences-command))
     (when (featurep 'ns-win)
       (glassmacs--install-reopen-event-handler)
-      (glassmacs--install-native-quit-event-handler)
       (glassmacs--install-native-preferences-command))
     (glassmacs--load-native-reopen-bridge)
     (add-hook 'after-make-frame-functions
