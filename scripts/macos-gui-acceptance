@@ -733,14 +733,16 @@ class Harness:
 
     def wait_for_native_quit_dialog(self, pid, previous_document=None,
                                     previous_helper_pid=None, timeout=15):
-        """Wait for a *new* quit helper with a distinct document.
+        """Wait for a distinct native quit dialog; preserve its exact PID.
 
-        A terminating helper and its successor may coexist briefly. Probe
-        every eligible PID, not just the first returned by System Events.
-        Preserve strict document identity and checkbox assertions.
+        Do not infer which process owns an alert from the largest PID. Older
+        helpers may overlap with successors and unrelated app instances may
+        have their own quit helper. The verified dialog PID is used for every
+        subsequent AX operation, preventing clicks on a stale helper.
         """
         deadline = time.monotonic() + timeout
         last_observation = "not yet probed"
+        self._verified_quit_helper_pid = None
         while time.monotonic() < deadline:
             try:
                 pids = self.native_quit_helper_pids()
@@ -762,6 +764,7 @@ class Harness:
                             if (checkbox in {"0", "1"} and
                                     (previous_document is None or
                                      document != previous_document)):
+                                self._verified_quit_helper_pid = helper_pid
                                 return document, checkbox
                         except Failure as error:
                             last_observation = f"helper {helper_pid}: {error}"
@@ -773,19 +776,32 @@ class Harness:
                       f"last observation: {last_observation}")
 
     def native_quit_checkbox(self, pid, action="read", button=None):
-        """Read or operate native quit controls through direct AX queries."""
+        """Operate only the quit dialog previously verified by Accessibility.
+
+        An arbitrary process selected by name or PID ordering can belong to
+        another application instance or a dialog from an earlier document.
+        Never click Save/Discard/Cancel without matching a verified PID.
+        """
         if action not in {"read", "toggle", "button"}:
             raise ValueError(f"Unknown native checkbox action: {action}")
         if action == "button" and not button:
             raise ValueError("A native alert button title is required")
-        helper_pid = self.native_quit_helper_pid()
+        helper_pid = getattr(self, "_verified_quit_helper_pid", None)
         if helper_pid is None:
-            raise Failure(f"Could not resolve GlassmacsQuitAlert process for PID {pid}")
+            raise Failure("No Accessibility-verified native quit dialog; "
+                          "refusing to operate an unverified helper")
+        active_pids = self.native_quit_helper_pids()
+        if helper_pid not in active_pids:
+            self._verified_quit_helper_pid = None
+            raise Failure(f"Verified quit helper PID {helper_pid} is no longer "
+                          f"running; current helper PIDs: {active_pids}")
         operation = "button" if action == "button" else "checkbox"
         target = button if action == "button" else action
         report = self.native_quit_ax_action(helper_pid, operation, target)
         if action in {"read", "toggle"}:
             return report.get("value")
+        if button in {"Save", "Don't Save", "Cancel"}:
+            self._verified_quit_helper_pid = None
         return "clicked"
 
     def native_quit_helper_pids(self):
