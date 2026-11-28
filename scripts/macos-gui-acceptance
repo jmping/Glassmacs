@@ -682,12 +682,13 @@ class Harness:
                           f"{json.dumps(report, sort_keys=True)}")
         return report
 
-    def native_quit_dialog_snapshot(self, pid):
-        """Return the named document and checkbox value from the live dialog."""
+    def native_quit_dialog_snapshot(self, pid, helper_pid=None):
+        """Return the named document and checkbox value from one live helper."""
         probe = os.environ.get("GLASSMACS_AX_PROBE")
         if not probe:
             raise Failure("Direct Accessibility helper is unavailable")
-        helper_pid = self.native_quit_helper_pid()
+        if helper_pid is None:
+            helper_pid = self.native_quit_helper_pid()
         if helper_pid is None:
             raise Failure(f"Could not resolve GlassmacsQuitAlert process for PID {pid}")
         result = run([probe, str(helper_pid), "tree"], timeout=15, check=False)
@@ -732,28 +733,38 @@ class Harness:
 
     def wait_for_native_quit_dialog(self, pid, previous_document=None,
                                     previous_helper_pid=None, timeout=15):
-        """Wait for a *new* quit helper/dialog and matching document.
+        """Wait for a *new* quit helper with a distinct document.
 
-        After clicking Save, the previous modal helper must terminate and
-        the next document's helper must appear. A still-visible first dialog
-        is not evidence of a second one; keep the two stages distinct.
+        A terminating helper and its successor may coexist briefly. Probe
+        every eligible PID, not just the first returned by System Events.
+        Preserve strict document identity and checkbox assertions.
         """
         deadline = time.monotonic() + timeout
         last_observation = "not yet probed"
         while time.monotonic() < deadline:
             try:
-                helper_pid = self.native_quit_helper_pid()
-                if helper_pid is None:
+                pids = self.native_quit_helper_pids()
+                candidates = [candidate for candidate in reversed(pids)
+                              if candidate != previous_helper_pid]
+                if not pids:
                     last_observation = "no quit helper process visible"
-                elif previous_helper_pid is not None and helper_pid == previous_helper_pid:
-                    last_observation = f"first quit helper PID {helper_pid} still present"
+                elif not candidates:
+                    last_observation = (
+                        f"previous quit helper PID {previous_helper_pid} still present")
                 else:
-                    document, checkbox = self.native_quit_dialog_snapshot(pid)
-                    last_observation = (f"helper PID {helper_pid}, document {document!r}, "
-                                        f"checkbox {checkbox!r}")
-                    if (checkbox in {"0", "1"} and
-                            (previous_document is None or document != previous_document)):
-                        return document, checkbox
+                    for helper_pid in candidates:
+                        try:
+                            document, checkbox = self.native_quit_dialog_snapshot(
+                                pid, helper_pid=helper_pid)
+                            last_observation = (
+                                f"helper PID {helper_pid}, document {document!r}, "
+                                f"checkbox {checkbox!r}; all helper PIDs {pids}")
+                            if (checkbox in {"0", "1"} and
+                                    (previous_document is None or
+                                     document != previous_document)):
+                                return document, checkbox
+                        except Failure as error:
+                            last_observation = f"helper {helper_pid}: {error}"
             except Failure as error:
                 last_observation = str(error)
             time.sleep(0.25)
@@ -777,26 +788,37 @@ class Harness:
             return report.get("value")
         return "clicked"
 
-    def native_quit_helper_pid(self):
-        """Resolve the separate quit helper PID through System Events."""
+    def native_quit_helper_pids(self):
+        """Enumerate *all* running quit-helper PIDs, not just the first one.
+
+        Consecutive document dialogs can temporarily overlap as a previous
+        helper terminates and a new instance launches.  System Events returns
+        application processes in arbitrary order. Treating the first helper
+        as the only one can misclassify an actual second dialog as absent.
+        """
         script = (
             'tell application "System Events"\n'
+            '  set matches to {}\n'
             '  repeat with p in application processes\n'
             '    try\n'
             '      set processName to name of p as text\n'
             '      if processName contains "GlassmacsQuitAlert" or '
             'processName is "Glassmacs Quit Alert" then\n'
-            '        return unix id of p as text\n'
+            '        set end of matches to (unix id of p as text)\n'
             '      end if\n'
             '    end try\n'
             '  end repeat\n'
-            '  return "missing"\n'
+            '  return matches as text\n'
             'end tell')
         result = run(["osascript", "-e", script], timeout=12, check=False)
-        value = result.stdout.strip()
-        if result.returncode or not value.isdigit():
-            return None
-        return int(value)
+        if result.returncode:
+            return []
+        return sorted({int(pid) for pid in re.findall(r"\\b\\d+\\b", result.stdout)})
+
+    def native_quit_helper_pid(self):
+        """Return newest helper PID; use native_quit_helper_pids to inspect all."""
+        pids = self.native_quit_helper_pids()
+        return pids[-1] if pids else None
 
     def native_quit_accessibility_dump(self, pid):
         """Describe one process's windows and controls through System Events."""
