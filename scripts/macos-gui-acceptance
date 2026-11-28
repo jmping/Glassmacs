@@ -798,22 +798,22 @@ class Harness:
         """
         script = (
             'tell application "System Events"\n'
-            '  set matches to {}\n'
+            '  set matchingPIDs to ""\n'
             '  repeat with p in application processes\n'
             '    try\n'
             '      set processName to name of p as text\n'
             '      if processName contains "GlassmacsQuitAlert" or '
             'processName is "Glassmacs Quit Alert" then\n'
-            '        set end of matches to (unix id of p as text)\n'
+            '        set matchingPIDs to matchingPIDs & (unix id of p as text) & linefeed\n'
             '      end if\n'
             '    end try\n'
             '  end repeat\n'
-            '  return matches as text\n'
+            '  return matchingPIDs\n'
             'end tell')
         result = run(["osascript", "-e", script], timeout=12, check=False)
         if result.returncode:
             return []
-        return sorted({int(pid) for pid in re.findall(r"\\b\\d+\\b", result.stdout)})
+        return sorted({int(pid) for pid in re.findall(r"\d+", result.stdout)})
 
     def native_quit_helper_pid(self):
         """Return newest helper PID; use native_quit_helper_pids to inspect all."""
