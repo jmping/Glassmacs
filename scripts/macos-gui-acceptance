@@ -1069,6 +1069,20 @@ class Harness:
                     report["systemEvents"]["closeError"] = str(error)
             else:
                 report["systemEvents"]["closeSkipped"] = "System Events did not confirm opening File"
+            # Clicking a menu-bar item twice is not a reliable dismissal:
+            # Cocoa can keep tracking the File menu, stalling Emacs's input
+            # loop and preventing the next acceptance-driver request.
+            # Send Escape after collecting both snapshots and record whether
+            # System Events was able to deliver the key.
+            escape_script = (
+                'tell application "System Events" to key code 53')
+            try:
+                escape = run(["osascript", "-e", escape_script],
+                             timeout=15, check=False)
+                report["systemEvents"]["escapeReturnCode"] = escape.returncode
+                report["systemEvents"]["escapeStderr"] = escape.stderr.strip()
+            except Exception as error:  # noqa: BLE001
+                report["systemEvents"]["escapeError"] = str(error)
 
         path = self.output / "menu-accessibility-diagnostics.json"
         path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
@@ -1736,6 +1750,15 @@ def dynamic_menu_shortcut_labels(ctx):
                "Hybrid global keymap installation", timeout=30)
     diagnostic = harness.capture_menu_accessibility_diagnostics(instance.pid)
     ctx.note(f"AX menu diagnostic artifact: {diagnostic}")
+    # A native menu tracking loop may block the acceptance server even if
+    # the next profile setter is correct.  Separate that failure explicitly.
+    try:
+        emacs.eval("(glassmacs-acceptance-keyboard-profile-status)", timeout=8)
+    except Failure as error:
+        raise Failure(
+            "Acceptance listener became unresponsive after native File menu "
+            "inspection (before Traditional profile switch): "
+            f"{error}") from error
     actual = harness.menu_item_shortcut(instance.pid, "File", "New Document")
     ctx.expect(actual == "s-n",
                f"Hybrid New Document visible shortcut was {actual!r}, expected s-n")
