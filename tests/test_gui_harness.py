@@ -178,6 +178,22 @@ class GUIHarnessTests(unittest.TestCase):
         self.assertEqual((name, checkbox), ("second.txt", "0"))
         self.assertEqual(harness._verified_quit_helper_pid, 22)
 
+    def test_close_panel_requires_verified_native_dialog(self):
+        harness = self.fake_harness()
+        harness.native_quit_ax_action = mock.Mock()
+        with self.assertRaisesRegex(Failure, "No Accessibility-verified"):
+            harness.close_native_quit_alert(100)
+        harness.native_quit_ax_action.assert_not_called()
+
+    def test_close_panel_uses_verified_helper_not_other_app(self):
+        harness = self.fake_harness()
+        harness._verified_quit_helper_pid = 11
+        harness.native_quit_helper_pids = lambda: [11, 22]
+        harness.native_quit_ax_action = mock.Mock(return_value={"performed": True})
+        harness.close_native_quit_alert(100)
+        harness.native_quit_ax_action.assert_called_once_with(11, "close")
+        self.assertIsNone(harness._verified_quit_helper_pid)
+
     def test_gui_run_lock_refuses_concurrent_scenario_processes(self):
         acquire = NAMESPACE["acquire_gui_run_lock"]
         with tempfile.TemporaryDirectory() as directory:
