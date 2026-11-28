@@ -1566,12 +1566,14 @@ def quit_with_unsaved_document_asks(ctx):
         ctx.note(f"Quit routing at failure: {quit_route!r}")
         ctx.note(f"Emacs prompt: {emacs.eval('(glassmacs-acceptance-prompt)')!r}")
         ctx.note(f"Glassmacs window: {harness.front_window_text(instance.pid)!r}")
-        ctx.note(f"Quit helper process: {harness.native_quit_helper_pid()!r}")
+        ctx.note(f"Quit helper processes: {harness.native_quit_helper_pids()!r}")
         raise
     ctx.expect(checkbox == "0", f"First dialog checkbox started as {checkbox}")
-    first_helper_pid = harness.native_quit_helper_pid()
+    first_helper_pid = harness._verified_quit_helper_pid
+    ctx.expect(first_helper_pid is not None,
+               "The first quit dialog was not bound to a verified helper PID")
     ctx.note(f"First native quit dialog: document {saved_document.name}, "
-             f"helper PID {first_helper_pid}")
+             f"AX-verified helper PID {first_helper_pid}")
     harness.native_quit_checkbox(instance.pid, "button", "Save")
     ctx.note(f"Clicked Save in first quit dialog (helper PID {first_helper_pid}); "
              "awaiting independent second modified-document review")
