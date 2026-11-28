@@ -39,22 +39,37 @@ glassmacs_trace (const char *format, ...)
   fclose (file);
 }
 
+/* Dock clicks may arrive while Emacs is processing another Cocoa event.
+   Dispatch the new-frame request after the delegate returns to the run loop,
+   and coalesce repeated Dock clicks before the first request is delivered.
+   Reentrantly calling newFrame: from within applicationShouldHandleReopen:
+   can strand the last hidden Cocoa frame without an Emacs command event. */
+static BOOL glassmacs_reopen_pending = NO;
+
 static BOOL
 glassmacs_application_should_handle_reopen(id delegate, SEL selector,
                                            NSApplication *application,
                                            BOOL has_visible_windows)
 {
-  glassmacs_trace ("reopen, visible windows: %d, delegate has newFrame: %d",
+  SEL new_frame = @selector(newFrame:);
+  glassmacs_trace ("reopen, visible windows: %d, delegate has newFrame: %d, pending: %d",
                    (int) has_visible_windows,
-                   (int) [delegate respondsToSelector:@selector(newFrame:)]);
-  if (!has_visible_windows)
+                   (int) [delegate respondsToSelector:new_frame],
+                   (int) glassmacs_reopen_pending);
+  if (!has_visible_windows && [delegate respondsToSelector:new_frame])
     {
-      SEL new_frame = @selector(newFrame:);
-      if ([delegate respondsToSelector:new_frame])
+      if (!glassmacs_reopen_pending)
         {
-          [(id<GlassmacsApplicationReopen>) delegate newFrame:application];
-          return NO;
+          glassmacs_reopen_pending = YES;
+          dispatch_async(dispatch_get_main_queue(), ^{
+            glassmacs_reopen_pending = NO;
+            [application activateIgnoringOtherApps:YES];
+            glassmacs_trace ("forwarding deferred newFrame: for Dock reopen");
+            [(id<GlassmacsApplicationReopen>) delegate newFrame:application];
+            glassmacs_trace ("forwarded newFrame: for Dock reopen");
+          });
         }
+      return NO;
     }
 
   return YES;
