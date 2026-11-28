@@ -7,22 +7,18 @@
   "The final macOS graphical frame hidden to keep Glassmacs running.")
 
 (defun glassmacs--show-hidden-final-frame ()
-  "Show a retained final frame; return non-nil only if it is visible.
-A failed Cocoa frame-show operation must not discard the retained-frame
-reference.  In particular, Dock reopen must not report success merely
-because `make-frame-visible' returned while macOS kept a frame hidden."
+  "Show the retained final frame, returning non-nil when it is live."
   (let ((frame glassmacs--hidden-final-frame))
     (cond
      ((not (frame-live-p frame))
       (setq glassmacs--hidden-final-frame nil)
       nil)
      (t
+      (setq glassmacs--hidden-final-frame nil)
       (unless (eq (frame-visible-p frame) t)
         (make-frame-visible frame))
-      (when (eq (frame-visible-p frame) t)
-        (setq glassmacs--hidden-final-frame nil)
-        (select-frame-set-input-focus frame)
-        t)))))
+      (select-frame-set-input-focus frame)
+      t))))
 
 (defun glassmacs--macos-graphical-frames ()
   "Return live graphical frames in the current macOS Emacs process."
@@ -118,24 +114,13 @@ the delete-frame event."
       (funcall original event)))))
 
 (defun glassmacs-new-window ()
-  "Restore a usable macOS document window, or create one if needed.
+  "Show the retained hidden frame, or create a new graphical frame.
 The new frame displays an existing buffer; use `glassmacs-new-document'
-for a distinct untitled buffer.  Reopening must leave a visible top-level
-frame, even if a previously retained Cocoa window cannot be shown."
+for a distinct untitled buffer."
   (interactive)
-  (cond
-   ((and (eq system-type 'darwin)
-         (glassmacs--show-hidden-final-frame))
-    t)
-   ((and (eq system-type 'darwin)
-         glassmacs--hidden-final-frame
-         (frame-live-p glassmacs--hidden-final-frame))
-    ;; A retained window which Cocoa still reports hidden cannot satisfy
-    ;; Dock reopen.  Preserve that reference for diagnosis and create a
-    ;; fresh visible frame instead of declaring the reopen successful.
-    (make-frame-command))
-   (t
-    (make-frame-command))))
+  (unless (and (eq system-type 'darwin)
+               (glassmacs--show-hidden-final-frame))
+    (make-frame-command)))
 
 (defun glassmacs-open-preferences ()
   "Open the Glassmacs Customize group."
