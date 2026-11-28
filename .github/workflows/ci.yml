@@ -79,6 +79,8 @@ jobs:
         # Every referenced test, scenario and CI step must exist, and the
         # generated matrix and checklist documents must be current.
         run: ./scripts/acceptance-matrix check
+      - name: Test GUI harness routing, quit sequencing and run isolation
+        run: python3 -m unittest discover -s tests -p 'test_gui_harness.py'
       - name: Self-test the GUI acceptance harness with terminal Emacs
         # Runs the platform-independent scenarios against a live Emacs in a
         # pseudo-terminal, which checks the driver and harness themselves.
