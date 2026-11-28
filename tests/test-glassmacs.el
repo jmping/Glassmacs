@@ -455,6 +455,7 @@
   (declare (indent 2))
   `(let ((system-type 'darwin)
          (glassmacs--hidden-final-frame nil)
+         (visible-frames (copy-sequence ,visible))
          hidden)
      (cl-letf (((symbol-function 'frame-list) (lambda () ,frames))
                ((symbol-function 'window-list)
@@ -463,14 +464,17 @@
                ((symbol-function 'frame-live-p)
                 (lambda (candidate) (memq candidate ,frames)))
                ((symbol-function 'frame-visible-p)
-                (lambda (candidate) (memq candidate ,visible)))
+                (lambda (candidate)
+                  (and (memq candidate visible-frames) t)))
                ((symbol-function 'frame-parent) (lambda (_candidate) nil))
                ((symbol-function 'frame-parameter) (lambda (&rest _) nil))
                ((symbol-function 'display-graphic-p) (lambda (&optional _) t))
                ((symbol-function 'event-start) (lambda (event) event))
                ((symbol-function 'posn-window) (lambda (event) event))
                ((symbol-function 'make-frame-invisible)
-                (lambda (candidate &rest _) (setq hidden candidate))))
+                (lambda (candidate &rest _)
+                  (setq hidden candidate
+                        visible-frames (delq candidate visible-frames)))))
        ,@body)))
 
 (ert-deftest glassmacs-macos-cocoa-close-of-final-frame-does-not-quit ()
@@ -546,7 +550,9 @@
     (glassmacs--handle-delete-frame-preserving-app #'ignore 'a)
     (let (shown)
       (cl-letf (((symbol-function 'make-frame-visible)
-                 (lambda (f) (setq shown f)))
+                 (lambda (f)
+                   (setq shown f)
+                   (push f visible-frames)))
                 ((symbol-function 'select-frame-set-input-focus) #'ignore))
         (glassmacs-reopen)
         (should (eq shown 'a))
@@ -605,7 +611,7 @@
         created)
     (cl-letf (((symbol-function 'frame-live-p)
                (lambda (candidate) (eq candidate frame)))
-              ((symbol-function 'frame-visible-p) (lambda (_frame) visible))
+              ((symbol-function 'frame-visible-p) (lambda (_frame) (and visible t)))
               ((symbol-function 'make-frame-visible)
                (lambda (candidate) (setq visible candidate)))
               ((symbol-function 'select-frame-set-input-focus)
@@ -617,6 +623,61 @@
       (should (eq focused frame))
       (should-not created)
       (should-not glassmacs--hidden-final-frame))))
+
+(ert-deftest glassmacs-macos-reopen-falls-back-if-cocoa-keeps-frame-hidden ()
+  "Keep the original frame reference and create a usable replacement."
+  (let ((system-type 'darwin)
+        (frame 'retained)
+        (glassmacs--hidden-final-frame 'retained)
+        shown created)
+    (cl-letf (((symbol-function 'frame-live-p)
+               (lambda (candidate) (eq candidate frame)))
+              ((symbol-function 'frame-visible-p) (lambda (_frame) nil))
+              ((symbol-function 'make-frame-visible)
+               (lambda (candidate) (setq shown candidate)))
+              ((symbol-function 'select-frame-set-input-focus)
+               (lambda (&rest _) (error "Cannot focus a hidden frame")))
+              ((symbol-function 'make-frame-command)
+               (lambda () (setq created t))))
+      (glassmacs-reopen)
+      (should (eq shown frame))
+      (should created)
+      (should (eq glassmacs--hidden-final-frame frame)))))
+
+(ert-deftest glassmacs-macos-native-quit-event-routes-to-review ()
+  "A Cocoa Quit request must use the safe document review coordinator."
+  (let ((system-type 'darwin)
+        (global-map (copy-keymap global-map)))
+    (glassmacs--install-native-quit-event-handler)
+    (should (eq (lookup-key global-map [ns-power-off])
+                #'glassmacs-recovery-quit))
+    (should (advice-member-p #'glassmacs-recovery--reviewed-quit-advice
+                             'save-buffers-kill-emacs))))
+
+(ert-deftest glassmacs-packaged-git-metadata-probes-are-disabled ()
+  "The packaged Emacs must not synchronously invoke Git for version data."
+  (require 'version)
+  (let ((had-branch (advice-member-p
+                     #'glassmacs--skip-upstream-repository-probe
+                     'emacs-repository-branch-git))
+        (had-version (advice-member-p
+                      #'glassmacs--skip-upstream-repository-probe
+                      'emacs-repository-version-git)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'glassmacs--packaged-emacs-p)
+                   (lambda () t)))
+          (glassmacs--configure-packaged-repository-probes)
+          (should-not (emacs-repository-branch-git temporary-file-directory))
+          (should-not (emacs-repository-version-git temporary-file-directory))
+          (should (advice-member-p
+                   #'glassmacs--skip-upstream-repository-probe
+                   'emacs-repository-branch-git)))
+      (unless had-branch
+        (advice-remove 'emacs-repository-branch-git
+                       #'glassmacs--skip-upstream-repository-probe))
+      (unless had-version
+        (advice-remove 'emacs-repository-version-git
+                       #'glassmacs--skip-upstream-repository-probe)))))
 
 (ert-deftest glassmacs-macos-reopen-creates-frame-when-none-was-retained ()
   (let ((system-type 'darwin)
