@@ -88,7 +88,8 @@ class GUIHarnessTests(unittest.TestCase):
 
     def test_second_quit_dialog_waits_for_new_helper_pid(self):
         harness = self.fake_harness()
-        harness.native_quit_helper_pid = mock.Mock(side_effect=[11, 11, 22])
+        harness.native_quit_helper_pids = mock.Mock(
+            side_effect=[[11], [11], [11, 22]])
         harness.native_quit_dialog_snapshot = mock.Mock(
             return_value=("second.txt", "0"))
         with mock.patch.object(time, "sleep"):
@@ -100,7 +101,7 @@ class GUIHarnessTests(unittest.TestCase):
 
     def test_first_helper_is_not_accepted_as_second_dialog(self):
         harness = self.fake_harness()
-        harness.native_quit_helper_pid = lambda: 11
+        harness.native_quit_helper_pids = lambda: [11]
         harness.native_quit_dialog_snapshot = mock.Mock(
             return_value=("first.txt", "0"))
         with mock.patch.object(time, "sleep"):
@@ -109,6 +110,33 @@ class GUIHarnessTests(unittest.TestCase):
                     100, previous_document="first.txt",
                     previous_helper_pid=11, timeout=0.02)
         harness.native_quit_dialog_snapshot.assert_not_called()
+
+    def test_concurrent_old_and_new_helper_uses_new_dialog_pid(self):
+        harness = self.fake_harness()
+        harness.native_quit_helper_pids = lambda: [11, 22]
+        harness.native_quit_dialog_snapshot = mock.Mock(
+            side_effect=lambda pid, helper_pid: (
+                ("first.txt", "0") if helper_pid == 11 else ("second.txt", "0")))
+        with mock.patch.object(time, "sleep"):
+            document, checked = harness.wait_for_native_quit_dialog(
+                100, previous_document="first.txt",
+                previous_helper_pid=11, timeout=2)
+        self.assertEqual((document, checked), ("second.txt", "0"))
+        harness.native_quit_dialog_snapshot.assert_called_once_with(
+            100, helper_pid=22)
+
+    def test_all_helper_pids_are_parsed_independently(self):
+        harness = self.fake_harness()
+        commands = []
+
+        def fake_run(command, **_options):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, "413\n44\n413\n", "")
+
+        with mock.patch.dict(Harness.native_quit_helper_pids.__globals__,
+                             {"run": fake_run}):
+            self.assertEqual(harness.native_quit_helper_pids(), [44, 413])
+        self.assertIn("matchingPIDs", " ".join(commands[0]))
 
     def test_gui_run_lock_refuses_concurrent_scenario_processes(self):
         acquire = NAMESPACE["acquire_gui_run_lock"]
