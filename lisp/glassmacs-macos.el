@@ -128,14 +128,12 @@ frame, even if a previously retained Cocoa window cannot be shown."
          (glassmacs--show-hidden-final-frame))
     t)
    ((and (eq system-type 'darwin)
-         (not (glassmacs--no-visible-graphical-frame-p)))
-    (let ((frame (cl-find-if
-                  (lambda (candidate)
-                    (and (frame-visible-p candidate)
-                         (not (frame-parent candidate))))
-                  (glassmacs--macos-graphical-frames))))
-      (when frame (select-frame-set-input-focus frame))
-      t))
+         glassmacs--hidden-final-frame
+         (frame-live-p glassmacs--hidden-final-frame))
+    ;; A retained window which Cocoa still reports hidden cannot satisfy
+    ;; Dock reopen.  Preserve that reference for diagnosis and create a
+    ;; fresh visible frame instead of declaring the reopen successful.
+    (make-frame-command))
    (t
     (make-frame-command))))
 
