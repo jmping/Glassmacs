@@ -33,10 +33,14 @@ applies the same policy and must be kept in sync."
 (glassmacs--configure-native-compilation)
 
 (defun glassmacs--packaged-emacs-p ()
-  "Whether this Emacs is running out of the validated macOS app layout."
-  (and (eq system-type 'darwin)
-       (file-readable-p
-        (expand-file-name "../../Info.plist" data-directory))))
+  "Whether the loaded configuration resides inside a macOS app bundle.
+Use the configuration's own path, not Emacs's `data-directory': upstream
+Emacs can locate its data several directories below Contents/Resources."
+  (let ((root (or (and load-file-name (file-name-directory load-file-name))
+                  (bound-and-true-p glassmacs-root))))
+    (and (eq system-type 'darwin)
+         root
+         (file-readable-p (expand-file-name "../../Info.plist" root)))))
 
 (defun glassmacs--skip-upstream-repository-probe (&rest _args)
   "Do not query Git for the *Emacs source tree* in a packaged application.
