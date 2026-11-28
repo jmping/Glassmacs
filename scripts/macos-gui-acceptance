@@ -1679,8 +1679,26 @@ def dynamic_menu_shortcut_labels(ctx):
         raise Failure("Dynamic menu shortcut acceptance requires System Events "
                       "Accessibility on the macOS runner")
     emacs = instance.emacs
-    emacs.eval("(glassmacs-acceptance-run-later (lambda () "
-               "(glassmacs-set-keyboard-profile 'glassmacs-hybrid)))")
+
+    def request_profile(profile):
+        # Test application state before native menu AX.  A timeout in the
+        # setter and an inaccessible File menu are different failures.
+        ctx.note(f"Requesting {profile} keyboard profile through deferred driver")
+        ack = emacs.eval(
+            f"(glassmacs-acceptance-request-keyboard-profile '{profile})")
+        ctx.expect(ack == "scheduled", f"Profile request was not scheduled: {ack!r}")
+        emacs.wait(
+            "(memq (plist-get glassmacs-acceptance--profile-status :state) "
+            "'(passed failed))",
+            f"{profile} profile setter to finish", timeout=30)
+        state = emacs.eval("(glassmacs-acceptance-keyboard-profile-status)")
+        ctx.note(f"{profile} setter state (before AX menu query): {state!r}")
+        ctx.expect(state["state"] == "passed",
+                   f"{profile} setter failed before checking the menu: {state!r}")
+        ctx.expect(state["active"] == profile,
+                   f"Active profile differs from requested {profile}: {state!r}")
+
+    request_profile("glassmacs-hybrid")
     emacs.wait("(eq glassmacs-keyboard-profile 'glassmacs-hybrid)",
                "Hybrid profile activation", timeout=30)
     emacs.wait("(eq (lookup-key global-map (kbd \"s-n\")) "
@@ -1694,8 +1712,7 @@ def dynamic_menu_shortcut_labels(ctx):
     # Updating Custom may write to disk.  This request must not block the
     # acceptance listener while writing user preferences: request the change
     # from the GUI command loop, and wait for the profile and keymap state.
-    emacs.eval("(glassmacs-acceptance-run-later (lambda () "
-               "(glassmacs-set-keyboard-profile 'traditional-emacs)))")
+    request_profile("traditional-emacs")
     emacs.wait("(eq glassmacs-keyboard-profile 'traditional-emacs)",
                "Traditional profile activation", timeout=30)
     emacs.wait("(not (eq (lookup-key global-map (kbd \"s-n\")) "
