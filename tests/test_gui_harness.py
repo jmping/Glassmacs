@@ -105,7 +105,7 @@ class GUIHarnessTests(unittest.TestCase):
         harness.native_quit_dialog_snapshot = mock.Mock(
             return_value=("first.txt", "0"))
         with mock.patch.object(time, "sleep"):
-            with self.assertRaisesRegex(Failure, "first quit helper PID"):
+            with self.assertRaisesRegex(Failure, "previous quit helper PID"):
                 harness.wait_for_native_quit_dialog(
                     100, previous_document="first.txt",
                     previous_helper_pid=11, timeout=0.02)
