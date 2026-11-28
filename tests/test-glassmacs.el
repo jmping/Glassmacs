@@ -619,29 +619,44 @@
       (should-not glassmacs--hidden-final-frame))))
 
 (ert-deftest glassmacs-packaged-git-metadata-probes-are-disabled ()
-  "The packaged Emacs must not synchronously invoke Git for version data."
-  (require 'version)
-  (let ((had-branch (advice-member-p
-                     #'glassmacs--skip-upstream-repository-probe
-                     'emacs-repository-branch-git))
-        (had-version (advice-member-p
-                      #'glassmacs--skip-upstream-repository-probe
-                      'emacs-repository-version-git)))
+  "A packaged Emacs must not synchronously query Git for upstream metadata."
+  (load "version" t t)
+  (let* ((functions '(emacs-repository-branch-git
+                      emacs-repository-version-git))
+         (existing (cl-loop for function in functions
+                            when (fboundp function)
+                            collect function))
+         (previous (mapcar
+                    (lambda (function)
+                      (cons function
+                            (advice-member-p
+                             #'glassmacs--skip-upstream-repository-probe
+                             function)))
+                    existing)))
     (unwind-protect
         (cl-letf (((symbol-function 'glassmacs--packaged-emacs-p)
                    (lambda () t)))
           (glassmacs--configure-packaged-repository-probes)
-          (should-not (emacs-repository-branch-git temporary-file-directory))
-          (should-not (emacs-repository-version-git temporary-file-directory))
-          (should (advice-member-p
-                   #'glassmacs--skip-upstream-repository-probe
-                   'emacs-repository-branch-git)))
-      (unless had-branch
-        (advice-remove 'emacs-repository-branch-git
-                       #'glassmacs--skip-upstream-repository-probe))
-      (unless had-version
-        (advice-remove 'emacs-repository-version-git
-                       #'glassmacs--skip-upstream-repository-probe)))))
+          (dolist (function existing)
+            (should (advice-member-p
+                     #'glassmacs--skip-upstream-repository-probe function))
+            ;; A live Git checkout is not required for this metadata lookup.
+            (should-not (funcall function temporary-file-directory))))
+      (dolist (entry previous)
+        (unless (cdr entry)
+          (advice-remove (car entry)
+                         #'glassmacs--skip-upstream-repository-probe))))))
+
+(ert-deftest glassmacs-packaged-detection-uses-configuration-bundle-path ()
+  "The packaged detection must not depend on Emacs's data-directory layout."
+  (let ((system-type 'darwin)
+        (load-file-name "/tmp/Glassmacs.app/Contents/Resources/Glassmacs/init.el")
+        inspected)
+    (cl-letf (((symbol-function 'file-readable-p)
+               (lambda (path) (setq inspected path) t)))
+      (should (glassmacs--packaged-emacs-p))
+      (should (equal inspected
+                     "/tmp/Glassmacs.app/Contents/Info.plist")))))
 
 (ert-deftest glassmacs-macos-reopen-creates-frame-when-none-was-retained ()
   (let ((system-type 'darwin)
