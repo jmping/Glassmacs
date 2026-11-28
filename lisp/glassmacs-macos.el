@@ -18,7 +18,8 @@ caller can create a replacement instead of claiming a hidden success."
      (t
       ;; A closed fullscreen Cocoa frame can remain hidden even after
       ;; make-frame-visible; restore it to windowed mode before showing.
-      (when (and (frame-parameter frame 'fullscreen)
+      (when (and (framep frame)
+                 (frame-parameter frame 'fullscreen)
                  (not (eq (frame-visible-p frame) t)))
         (set-frame-parameter frame 'fullscreen nil))
       (unless (eq (frame-visible-p frame) t)
