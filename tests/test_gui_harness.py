@@ -138,6 +138,62 @@ class GUIHarnessTests(unittest.TestCase):
             self.assertEqual(harness.native_quit_helper_pids(), [44, 413])
         self.assertIn("matchingPIDs", " ".join(commands[0]))
 
+    def test_native_quit_action_requires_verified_dialog(self):
+        harness = self.fake_harness()
+        harness.native_quit_helper_pids = lambda: [11]
+        harness.native_quit_ax_action = mock.Mock(return_value={"performed": True})
+        with self.assertRaisesRegex(Failure, "No Accessibility-verified"):
+            harness.native_quit_checkbox(100, "button", "Save")
+        harness.native_quit_ax_action.assert_not_called()
+
+    def test_native_quit_action_targets_verified_pid_not_newest(self):
+        harness = self.fake_harness()
+        harness._verified_quit_helper_pid = 11
+        harness.native_quit_helper_pids = lambda: [11, 22]
+        harness.native_quit_ax_action = mock.Mock(
+            return_value={"performed": True, "value": "0"})
+        self.assertEqual(harness.native_quit_checkbox(100, "read"), "0")
+        harness.native_quit_ax_action.assert_called_once_with(11, "checkbox", "read")
+        self.assertEqual(harness.native_quit_checkbox(100, "button", "Save"), "clicked")
+        harness.native_quit_ax_action.assert_called_with(11, "button", "Save")
+        self.assertIsNone(harness._verified_quit_helper_pid)
+
+    def test_stale_verified_quit_dialog_is_not_clicked(self):
+        harness = self.fake_harness()
+        harness._verified_quit_helper_pid = 11
+        harness.native_quit_helper_pids = lambda: [22]
+        harness.native_quit_ax_action = mock.Mock(return_value={"performed": True})
+        with self.assertRaisesRegex(Failure, "no longer running"):
+            harness.native_quit_checkbox(100, "button", "Don't Save")
+        self.assertIsNone(harness._verified_quit_helper_pid)
+        harness.native_quit_ax_action.assert_not_called()
+
+    def test_quit_wait_records_pid_of_matching_second_dialog(self):
+        harness = self.fake_harness()
+        harness.native_quit_helper_pids = lambda: [11, 22]
+        harness.native_quit_dialog_snapshot = mock.Mock(return_value=("second.txt", "0"))
+        with mock.patch.object(time, "sleep"):
+            name, checkbox = harness.wait_for_native_quit_dialog(
+                100, previous_document="first.txt", previous_helper_pid=11)
+        self.assertEqual((name, checkbox), ("second.txt", "0"))
+        self.assertEqual(harness._verified_quit_helper_pid, 22)
+
+    def test_close_panel_requires_verified_native_dialog(self):
+        harness = self.fake_harness()
+        harness.native_quit_ax_action = mock.Mock()
+        with self.assertRaisesRegex(Failure, "No Accessibility-verified"):
+            harness.close_native_quit_alert(100)
+        harness.native_quit_ax_action.assert_not_called()
+
+    def test_close_panel_uses_verified_helper_not_other_app(self):
+        harness = self.fake_harness()
+        harness._verified_quit_helper_pid = 11
+        harness.native_quit_helper_pids = lambda: [11, 22]
+        harness.native_quit_ax_action = mock.Mock(return_value={"performed": True})
+        harness.close_native_quit_alert(100)
+        harness.native_quit_ax_action.assert_called_once_with(11, "close")
+        self.assertIsNone(harness._verified_quit_helper_pid)
+
     def test_gui_run_lock_refuses_concurrent_scenario_processes(self):
         acquire = NAMESPACE["acquire_gui_run_lock"]
         with tempfile.TemporaryDirectory() as directory:

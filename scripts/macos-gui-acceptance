@@ -401,22 +401,37 @@ class Harness:
             emacs.wait("(> (glassmacs-acceptance-visible-frames) 0)", what, timeout=timeout)
             return
         except Failure as first:
-            evidence = {
-                "lifecycle trace": self.lifecycle_trace(),
-                "lisp calls after Dock click": emacs.eval("glassmacs-acceptance-calls"),
-                "frames": emacs.eval("(glassmacs-acceptance-frames)"),
-            }
-            emacs.eval("(setq glassmacs-acceptance-calls nil)")
-            apple_event = run(["osascript", "-e",
-                               f'tell application id "{self.bundle_id()}" to reopen'],
-                              timeout=30, check=False)
-            evidence["reopen Apple Event osascript"] = {
-                "status": apple_event.returncode,
-                "output": (apple_event.stdout + apple_event.stderr).strip()}
-            time.sleep(5)
-            evidence["visible after reopen Apple Event"] = emacs.eval(
-                "(glassmacs-acceptance-visible-frames)")
-            evidence["lisp calls after reopen Apple Event"] = emacs.eval("glassmacs-acceptance-calls")
+            evidence = {"lifecycle trace": self.lifecycle_trace(),
+                        "initial failure": str(first)}
+            # The original failure can reflect a blocked process filter.
+            # Diagnostics must never block indefinitely or hide that failure.
+            def diagnostic(name, form):
+                try:
+                    evidence[name] = emacs.eval(form, timeout=4)
+                except Exception as error:  # noqa: BLE001 - post-failure only
+                    evidence[name] = f"unavailable: {error}"
+
+            diagnostic("lisp calls after reopen", "glassmacs-acceptance-calls")
+            diagnostic("frames", "(glassmacs-acceptance-frames)")
+            diagnostic("hidden retained frame",
+                       "(and (frame-live-p glassmacs--hidden-final-frame) "
+                       "(list :visible (frame-visible-p glassmacs--hidden-final-frame) "
+                       ":fullscreen (frame-parameter glassmacs--hidden-final-frame 'fullscreen)))")
+            diagnostic("reset trace", "(setq glassmacs-acceptance-calls nil)")
+            try:
+                apple_event = run(["osascript", "-e",
+                                   f'tell application id "{self.bundle_id()}" to reopen'],
+                                  timeout=12, check=False)
+                evidence["reopen Apple Event osascript"] = {
+                    "status": apple_event.returncode,
+                    "output": (apple_event.stdout + apple_event.stderr).strip()}
+            except Exception as error:  # noqa: BLE001 - keep initial failure
+                evidence["reopen Apple Event osascript"] = f"unavailable: {error}"
+            time.sleep(1)
+            diagnostic("visible after reopen Apple Event",
+                       "(glassmacs-acceptance-visible-frames)")
+            diagnostic("lisp calls after reopen Apple Event",
+                       "glassmacs-acceptance-calls")
             evidence["lifecycle trace (all)"] = self.lifecycle_trace()
             raise Failure(f"{first}; evidence: {json.dumps(evidence)}")
 
@@ -733,14 +748,16 @@ class Harness:
 
     def wait_for_native_quit_dialog(self, pid, previous_document=None,
                                     previous_helper_pid=None, timeout=15):
-        """Wait for a *new* quit helper with a distinct document.
+        """Wait for a distinct native quit dialog; preserve its exact PID.
 
-        A terminating helper and its successor may coexist briefly. Probe
-        every eligible PID, not just the first returned by System Events.
-        Preserve strict document identity and checkbox assertions.
+        Do not infer which process owns an alert from the largest PID. Older
+        helpers may overlap with successors and unrelated app instances may
+        have their own quit helper. The verified dialog PID is used for every
+        subsequent AX operation, preventing clicks on a stale helper.
         """
         deadline = time.monotonic() + timeout
         last_observation = "not yet probed"
+        self._verified_quit_helper_pid = None
         while time.monotonic() < deadline:
             try:
                 pids = self.native_quit_helper_pids()
@@ -762,6 +779,7 @@ class Harness:
                             if (checkbox in {"0", "1"} and
                                     (previous_document is None or
                                      document != previous_document)):
+                                self._verified_quit_helper_pid = helper_pid
                                 return document, checkbox
                         except Failure as error:
                             last_observation = f"helper {helper_pid}: {error}"
@@ -773,19 +791,32 @@ class Harness:
                       f"last observation: {last_observation}")
 
     def native_quit_checkbox(self, pid, action="read", button=None):
-        """Read or operate native quit controls through direct AX queries."""
+        """Operate only the quit dialog previously verified by Accessibility.
+
+        An arbitrary process selected by name or PID ordering can belong to
+        another application instance or a dialog from an earlier document.
+        Never click Save/Discard/Cancel without matching a verified PID.
+        """
         if action not in {"read", "toggle", "button"}:
             raise ValueError(f"Unknown native checkbox action: {action}")
         if action == "button" and not button:
             raise ValueError("A native alert button title is required")
-        helper_pid = self.native_quit_helper_pid()
+        helper_pid = getattr(self, "_verified_quit_helper_pid", None)
         if helper_pid is None:
-            raise Failure(f"Could not resolve GlassmacsQuitAlert process for PID {pid}")
+            raise Failure("No Accessibility-verified native quit dialog; "
+                          "refusing to operate an unverified helper")
+        active_pids = self.native_quit_helper_pids()
+        if helper_pid not in active_pids:
+            self._verified_quit_helper_pid = None
+            raise Failure(f"Verified quit helper PID {helper_pid} is no longer "
+                          f"running; current helper PIDs: {active_pids}")
         operation = "button" if action == "button" else "checkbox"
         target = button if action == "button" else action
         report = self.native_quit_ax_action(helper_pid, operation, target)
         if action in {"read", "toggle"}:
             return report.get("value")
+        if button in {"Save", "Don't Save", "Cancel"}:
+            self._verified_quit_helper_pid = None
         return "clicked"
 
     def native_quit_helper_pids(self):
@@ -916,11 +947,17 @@ class Harness:
         return f"Direct AX report saved to {report_path.name}: {output[:6000]}"
 
     def close_native_quit_alert(self, pid):
-        """Close the native panel with its AX close button; this must cancel."""
-        helper_pid = self.native_quit_helper_pid()
+        """Close only the previously verified native panel (Cancel)."""
+        helper_pid = getattr(self, "_verified_quit_helper_pid", None)
         if helper_pid is None:
-            raise Failure(f"Could not resolve GlassmacsQuitAlert process for PID {pid}")
+            raise Failure("No Accessibility-verified native quit dialog; "
+                          "refusing to close an unverified helper")
+        if helper_pid not in self.native_quit_helper_pids():
+            self._verified_quit_helper_pid = None
+            raise Failure(f"Verified native quit helper PID {helper_pid} exited "
+                          "before its close control could be used")
         self.native_quit_ax_action(helper_pid, "close")
+        self._verified_quit_helper_pid = None
 
     def menu_item_shortcut(self, pid, menu_title, item_title):
         """Read Cocoa Emacs's tab-separated shortcut from System Events names."""
@@ -1550,12 +1587,14 @@ def quit_with_unsaved_document_asks(ctx):
         ctx.note(f"Quit routing at failure: {quit_route!r}")
         ctx.note(f"Emacs prompt: {emacs.eval('(glassmacs-acceptance-prompt)')!r}")
         ctx.note(f"Glassmacs window: {harness.front_window_text(instance.pid)!r}")
-        ctx.note(f"Quit helper process: {harness.native_quit_helper_pid()!r}")
+        ctx.note(f"Quit helper processes: {harness.native_quit_helper_pids()!r}")
         raise
     ctx.expect(checkbox == "0", f"First dialog checkbox started as {checkbox}")
-    first_helper_pid = harness.native_quit_helper_pid()
+    first_helper_pid = harness._verified_quit_helper_pid
+    ctx.expect(first_helper_pid is not None,
+               "The first quit dialog was not bound to a verified helper PID")
     ctx.note(f"First native quit dialog: document {saved_document.name}, "
-             f"helper PID {first_helper_pid}")
+             f"AX-verified helper PID {first_helper_pid}")
     harness.native_quit_checkbox(instance.pid, "button", "Save")
     ctx.note(f"Clicked Save in first quit dialog (helper PID {first_helper_pid}); "
              "awaiting independent second modified-document review")

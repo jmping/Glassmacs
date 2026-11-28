@@ -25,8 +25,17 @@ caller can create a replacement instead of claiming a hidden success."
       (unless (eq (frame-visible-p frame) t)
         (make-frame-visible frame))
       (when (eq (frame-visible-p frame) t)
+        ;; Focus is a separate Cocoa operation and can fail even though the
+        ;; retained frame is visible.  Do not keep the frame marked hidden in
+        ;; that case or create a redundant replacement.
         (setq glassmacs--hidden-final-frame nil)
-        (select-frame-set-input-focus frame)
+        (condition-case err
+            (select-frame-set-input-focus frame)
+          (error
+           (display-warning 'glassmacs
+                            (format "Reopened frame is visible but could not gain focus: %s"
+                                    (error-message-string err))
+                            :warning)))
         t)))))
 
 (defun glassmacs--macos-graphical-frames ()
