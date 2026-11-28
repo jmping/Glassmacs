@@ -1,0 +1,126 @@
+"""Platform-independent regression tests for the physical Mac GUI harness.
+
+These tests do not certify actual AppKit/Accessibility behavior; they verify
+that the harness distinguishes its input routes and serializes GUI runs.
+"""
+import os
+import runpy
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "macos-gui-acceptance"
+NAMESPACE = runpy.run_path(str(SCRIPT))
+Harness = NAMESPACE["Harness"]
+Failure = NAMESPACE["Failure"]
+
+
+class Context:
+    def __init__(self):
+        self.methods = []
+        self.notes = []
+
+    def method(self, description):
+        self.methods.append(description)
+
+    def note(self, description):
+        self.notes.append(description)
+
+
+class GUIHarnessTests(unittest.TestCase):
+    @staticmethod
+    def fake_harness(accessibility=True):
+        harness = object.__new__(Harness)
+        harness.tty = False
+        harness.system_events_available = lambda: accessibility
+        harness.bundle_name = lambda: "Glassmacs"
+        harness.bundle_id = lambda: "org.glassmacs.test"
+        return harness
+
+    def test_dock_icon_not_found_falls_back_to_reopen_apple_event(self):
+        harness = self.fake_harness()
+        ctx = Context()
+        commands = []
+
+        def fake_run(command, **_options):
+            commands.append(command)
+            if "System Events" in " ".join(command):
+                return subprocess.CompletedProcess(command, 1, "", "Dock icon not found")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with mock.patch.dict(Harness.reopen.__globals__, {"run": fake_run}):
+            self.assertEqual(harness.reopen(ctx), "apple-event")
+        self.assertEqual(len(commands), 2)
+        self.assertIn("to reopen", " ".join(commands[-1]))
+        self.assertTrue(any("Dock UI NOT VERIFIED" in route for route in ctx.methods))
+        self.assertTrue(any("Dock icon" in note for note in ctx.notes))
+
+    def test_successful_dock_click_does_not_send_second_event(self):
+        harness = self.fake_harness()
+        ctx = Context()
+        commands = []
+
+        def fake_run(command, **_options):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with mock.patch.dict(Harness.reopen.__globals__, {"run": fake_run}):
+            self.assertEqual(harness.reopen(ctx), "dock")
+        self.assertEqual(len(commands), 1)
+        self.assertTrue(any("physical Dock icon" in route for route in ctx.methods))
+
+    def test_no_accessibility_still_tests_reopen_apple_event(self):
+        harness = self.fake_harness(accessibility=False)
+        ctx = Context()
+        commands = []
+
+        def fake_run(command, **_options):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with mock.patch.dict(Harness.reopen.__globals__, {"run": fake_run}):
+            self.assertEqual(harness.reopen(ctx), "apple-event")
+        self.assertEqual(len(commands), 1)
+
+    def test_second_quit_dialog_waits_for_new_helper_pid(self):
+        harness = self.fake_harness()
+        harness.native_quit_helper_pid = mock.Mock(side_effect=[11, 11, 22])
+        harness.native_quit_dialog_snapshot = mock.Mock(
+            return_value=("second.txt", "0"))
+        with mock.patch.object(time, "sleep"):
+            document, checked = harness.wait_for_native_quit_dialog(
+                100, previous_document="first.txt", previous_helper_pid=11,
+                timeout=2)
+        self.assertEqual((document, checked), ("second.txt", "0"))
+        self.assertEqual(harness.native_quit_dialog_snapshot.call_count, 1)
+
+    def test_first_helper_is_not_accepted_as_second_dialog(self):
+        harness = self.fake_harness()
+        harness.native_quit_helper_pid = lambda: 11
+        harness.native_quit_dialog_snapshot = mock.Mock(
+            return_value=("first.txt", "0"))
+        with mock.patch.object(time, "sleep"):
+            with self.assertRaisesRegex(Failure, "first quit helper PID"):
+                harness.wait_for_native_quit_dialog(
+                    100, previous_document="first.txt",
+                    previous_helper_pid=11, timeout=0.02)
+        harness.native_quit_dialog_snapshot.assert_not_called()
+
+    def test_gui_run_lock_refuses_concurrent_scenario_processes(self):
+        acquire = NAMESPACE["acquire_gui_run_lock"]
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch("tempfile.gettempdir", return_value=directory):
+                descriptor = acquire()
+                try:
+                    with self.assertRaisesRegex(Failure, "run candidate scenarios sequentially"):
+                        acquire()
+                finally:
+                    os.close(descriptor)
+
+
+if __name__ == "__main__":
+    unittest.main()
