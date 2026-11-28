@@ -1483,6 +1483,10 @@ def quit_with_unsaved_document_asks(ctx):
                    f"{document.name} to open", timeout=30)
         emacs.eval(f"(with-current-buffer (find-buffer-visiting {el(document)}) "
                    f"(goto-char (point-max)) (insert \"edited \"))")
+        dirty = emacs.eval(
+            f"(buffer-modified-p (find-buffer-visiting {el(document)}))")
+        ctx.expect(dirty, f"{document.name} was not modified before the quit review")
+        ctx.note(f"{document.name}: independently verified modified before Command-Q")
 
     if not harness.system_events_available():
         instance.kill_quietly()
@@ -1533,6 +1537,9 @@ def quit_with_unsaved_document_asks(ctx):
         try:
             ctx.note(f"Emacs prompt after Save: "
                      f"{emacs.eval('(glassmacs-acceptance-prompt)', timeout=5)!r}")
+            remaining = next(doc for doc in (first, second) if doc != saved_document)
+            ctx.note(f"Second buffer still modified after Save: "
+                     f"{emacs.eval(f'(buffer-modified-p (find-buffer-visiting {el(remaining)}))', timeout=5)!r}")
         except Failure as diagnostic_error:
             ctx.note(f"Emacs driver not replying after Save: {diagnostic_error}")
         raise
