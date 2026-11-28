@@ -611,6 +611,7 @@
     (cl-letf (((symbol-function 'frame-live-p)
                (lambda (candidate) (eq candidate frame)))
               ((symbol-function 'frame-visible-p) (lambda (_frame) visible))
+              ((symbol-function 'frame-parameter) (lambda (&rest _) nil))
               ((symbol-function 'make-frame-visible)
                (lambda (candidate) (setq visible candidate)))
               ((symbol-function 'select-frame-set-input-focus)
