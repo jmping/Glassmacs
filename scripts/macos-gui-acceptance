@@ -33,6 +33,7 @@ not run).
 """
 
 import argparse
+import fcntl
 import json
 import os
 import pty
@@ -55,6 +56,32 @@ LAUNCH_TIMEOUT = 120
 REQUEST_TIMEOUT = 30
 RUN_TIMEOUT = 25 * 60
 SCENARIOS = []
+
+
+def acquire_gui_run_lock():
+    """Exclude overlapping GUI runs which would fight for focus and AX.
+
+    The lock is per local user, not per app checkout: two candidates launched
+    at once can interfere even when their build directories differ. Keep the
+    descriptor open for the duration of the run; a crash releases flock.
+    """
+    lock_path = Path(tempfile.gettempdir()) / (
+        f"glassmacs-gui-acceptance-{os.getuid()}.lock")
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        os.close(descriptor)
+        raise Failure("Another Glassmacs GUI acceptance run holds the "
+                      f"per-user focus/Accessibility lock {lock_path}; "
+                      "run candidate scenarios sequentially") from error
+    try:
+        os.ftruncate(descriptor, 0)
+        os.write(descriptor, f"pid={os.getpid()}\n".encode())
+    except OSError:
+        os.close(descriptor)
+        raise
+    return descriptor
 
 
 class Failure(Exception):
@@ -1969,6 +1996,14 @@ def main():
     unknown = set(arguments.only) - {s["name"] for s in SCENARIOS}
     if unknown:
         parser.error(f"unknown scenarios: {sorted(unknown)}")
+    # AX, Dock and keyboard focus are global to the login session. A
+    # concurrently started quit/profile run invalidates both results.
+    gui_lock_fd = None
+    if not tty:
+        try:
+            gui_lock_fd = acquire_gui_run_lock()
+        except Failure as error:
+            parser.error(str(error))
     harness = Harness(output.resolve(), app=app, tty=tty)
     harness.output = output.resolve()
 
@@ -1986,7 +2021,11 @@ def main():
             results.append(result)
     finally:
         signal.alarm(0)
-        harness.cleanup()
+        try:
+            harness.cleanup()
+        finally:
+            if gui_lock_fd is not None:
+                os.close(gui_lock_fd)
     crashes = harness.crash_reports()
     for report in crashes:
         shutil.copy(report, output / report.name)
