@@ -1911,14 +1911,17 @@ def package_offer_declined(ctx):
         "(lambda () '(markdown-mode))))")
     emacs.eval(
         '(glassmacs-packages-offer-installation "R editing (ESS)")')
-    # Queue the decline as input, then observe the prompt path independently
-    # from the app's message history. Do not assume a bundled ESS installation
-    # can ever be removed safely during the scenario.
+    # Wait for the actual prompt before answering: the network process
+    # filter can service a query while a minibuffer waits for an input event.
+    # Do not enqueue input before the deferred idle timer executes, because
+    # the `n` could be inserted into the current document instead.
+    emacs.wait(
+        '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
+        "the real one-time installation offer", timeout=30)
     emacs.eval('(glassmacs-acceptance-type "n")')
-    emacs.wait("glassmacs-packages--offered",
-               "the package offer to be registered", timeout=20)
-    time.sleep(1.5)
-    ctx.note("A simulated missing optional package exercised the refusal path")
+    emacs.wait("(not (active-minibuffer-window))",
+               "the declined installation prompt to close", timeout=20)
+    ctx.note("A simulated missing optional package exercised the real prompt/refusal path")
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
                "The session did not record the package offer")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
