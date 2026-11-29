@@ -1283,32 +1283,40 @@ def launch_clean_home(ctx):
 
 @scenario("user-emacs-init-is-not-loaded", ["LAUNCH-002", "PREF-003"], macos_only=True)
 def user_emacs_init_is_not_loaded(ctx):
-    """The packaged app ignores the user's own ~/.emacs.d early-init.el and
-    init.el (Glassmacs runs its isolated configuration with -Q).  Runs only
-    when those files do not exist, so a person's own configuration is never
-    touched; trap files are created and removed again."""
+    """Verify that bundled -Q ignores an ordinary Emacs user configuration.
+
+    Never create or delete files in the operator's real ~/.emacs.d. Set up
+    early-init.el and init.el traps in an isolated HOME and XDG_CONFIG_HOME
+    passed only to the app process; the actual home remains untouched.
+    """
     harness = ctx.harness
-    directory = Path.home() / ".emacs.d"
-    traps = [directory / "early-init.el", directory / "init.el"]
-    if any(path.exists() for path in traps):
-        raise NotRun("~/.emacs.d already has init files; not replacing them")
-    created_directory = not directory.exists()
+    home = harness.new_home("trap")
+    isolated_home = home / "ordinary-emacs-home"
+    directory = isolated_home / ".emacs.d"
+    xdg_config = isolated_home / ".config"
+    xdg_emacs = xdg_config / "emacs"
+    directory.mkdir(parents=True)
+    xdg_emacs.mkdir(parents=True)
     marker = harness.work / "user-init-was-loaded"
-    directory.mkdir(exist_ok=True)
-    try:
-        for path in traps:
-            path.write_text(f"(write-region {el(path.name)} nil {el(marker)} t)\n")
-        instance = harness.launch(harness.new_home("trap"))
-        ctx.ready(instance)
-        time.sleep(2)
-        ctx.expect(not marker.exists(),
-                   f"The packaged app loaded the user's {marker.read_text() if marker.exists() else ''}")
-        instance.quit()
-    finally:
-        for path in traps:
-            path.unlink(missing_ok=True)
-        if created_directory:
-            shutil.rmtree(directory, ignore_errors=True)
+    for path in (directory / "early-init.el", directory / "init.el",
+                 xdg_emacs / "early-init.el", xdg_emacs / "init.el"):
+        path.write_text(
+            f"(write-region {el(path.name)} nil {el(marker)} t)\\n",
+            encoding="utf-8")
+    instance = harness.launch(home, env={
+        "HOME": str(isolated_home), "XDG_CONFIG_HOME": str(xdg_config)})
+    ctx.ready(instance)
+    ctx.expect(not marker.exists(),
+               "A user Emacs init trap executed despite the packaged -Q launch")
+    startup = instance.emacs.eval(
+        "(list :init user-init-file :program (car command-line-args))")
+    init_file = startup["init"]
+    ctx.expect(not init_file or str(Path(init_file).resolve()).startswith(
+        str((Path(harness.app) / "Contents/Resources/Glassmacs").resolve())),
+        f"Unexpected user init file was selected: {startup}")
+    ctx.expect(not marker.exists(), "A user Emacs init trap executed after startup")
+    ctx.method("isolated HOME and XDG user-init traps; operator files untouched")
+    instance.quit()
 
 
 @scenario("last-window-close-and-dock-reopen", ["LIFE-001", "UPSTREAM-002"], macos_only=True)
