@@ -1891,11 +1891,12 @@ def external_file_changes(ctx):
 
 @scenario("package-offer-declined-installs-nothing", ["PKG-001"])
 def package_offer_declined(ctx):
-    """Decline an optional-package offer without removing bundled ESS.
+    """Exercise the one-time package offer without removing bundled ESS.
 
-    Test-only advice simulates a missing optional package. The actual prompt,
-    refusal, and absence of downloads are asserted, but this cannot verify
-    an installation where bundled ESS is truly absent.
+    The bundled app already contains ESS. A missing optional package is
+    simulated in a disposable process so the genuine prompt and refusal
+    path can still be checked without rewriting the application bundle.
+    This does not prove behavior of a build that lacks ESS.
     """
     harness = ctx.harness
     home = harness.new_home("offer")
@@ -1907,23 +1908,22 @@ def package_offer_declined(ctx):
         "glassmacs-offer-package-installation t) "
         "(advice-add 'glassmacs-missing-optional-packages :override "
         "(lambda () '(markdown-mode))))")
-    emacs.eval(
-        '(glassmacs-packages-offer-installation "R editing (ESS)")')
+    emacs.eval('(glassmacs-packages-offer-installation "R editing (ESS)")')
     emacs.wait(
         '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
-        "the one-time optional package offer", timeout=30)
+        "the optional-package prompt", timeout=30)
     emacs.eval('(glassmacs-acceptance-type "n")')
     emacs.wait("(not (active-minibuffer-window))",
-               "the declined installation prompt", timeout=20)
+               "the declined package prompt to close", timeout=20)
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
-               "The offer was not recorded")
+               "Optional package offer was not recorded")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
-               "Declining the offer started an installation")
+               "Declining started an installation")
     elpa = home / "elpa"
     installed = [p.name for p in elpa.iterdir()] if elpa.is_dir() else []
     ctx.expect(not [p for p in installed if p not in ("archives", "gnupg")],
-               f"Packages were installed unexpectedly: {installed}")
-    ctx.method("simulated missing package; actual offer/refusal; bundle intact")
+               f"Unexpected packages installed: {installed}")
+    ctx.method("simulated absent optional dependency, real offer/refusal")
     instance.quit()
 
 
