@@ -2,6 +2,25 @@
 
 (require 'cl-lib)
 (require 'button)
+(require 'wid-edit)
+
+(defun glassmacs-menu-display-utility (buffer)
+  "Select a separate view of utility BUFFER without replacing a document."
+  (let* ((origin (selected-window))
+         (existing (get-buffer-window buffer t))
+         (window (or existing
+                     (if (display-graphic-p)
+                         (display-buffer-pop-up-frame buffer nil)
+                       (display-buffer-pop-up-window
+                        buffer '((inhibit-same-window . t)))))))
+    (unless (and (window-live-p window)
+                 (or (not (eq window origin))
+                     (eq (window-buffer origin) buffer)))
+      (user-error "Cannot display this utility without replacing the current window"))
+    (when (display-graphic-p)
+      (select-frame-set-input-focus (window-frame window)))
+    (select-window window)
+    window))
 
 (defconst glassmacs-preferences--categories
   '(("Documents and windows" glassmacs-frames)
@@ -21,54 +40,132 @@
     ("Remembered local build outputs" glassmacs-document-history))
   "Preferences categories and their Emacs Customize groups.")
 
-(defun glassmacs-preferences--option (option)
-  "Open Customize OPTION respecting the preferences window policy."
-  (if (and (display-graphic-p)
-           (eq glassmacs-preferences-opening-policy 'new-frame))
-      (let ((frame (make-frame)))
-        (select-frame-set-input-focus frame)
-        (with-selected-frame frame (customize-variable option)))
-    (customize-variable option)))
+(defconst glassmacs-preferences--fields
+  '((glassmacs-keyboard-profile "Keyboard profile" choice
+     (("Hybrid macOS / Emacs" glassmacs-hybrid)
+      ("Traditional Emacs" traditional-emacs) ("Disabled" nil)))
+    (glassmacs-document-opening-policy "Open documents in" choice
+     (("New window" new-frame) ("New tab" new-tab) ("Current window" reuse-current)))
+    (glassmacs-r-console-placement "R console placement" choice
+     (("Separate window" separate-window) ("New tab" new-tab)
+      ("Split below" split-below) ("Split right" split-right) ("Current window" current-window)))
+    (glassmacs-r-help-placement "R help placement" choice
+     (("Separate window" separate-window) ("Right pane" side-right) ("Bottom pane" side-bottom)))
+    (glassmacs-r-executable "R executable (empty uses default)" optional-string)
+    (glassmacs-restore-workspace "Reopen windows at startup" boolean)
+    (glassmacs-check-spelling-while-typing "Check spelling while typing" boolean)
+    (glassmacs-render-open-output "Open rendered output" boolean)
+    (glassmacs-document-use-job-adapter "Experimental local research jobs" boolean)
+    (glassmacs-document-remember-build-outputs "Remember local build outputs" boolean))
+  "Common settings shown as editable controls.")
+
+(defvar-local glassmacs-preferences--widgets nil
+  "Alist of setting symbols and their current form widgets.")
+
+(defun glassmacs-preferences--field-value (field)
+  "Return the Lisp value represented by FIELD."
+  (let ((value (widget-value field)))
+    (if (and (eq (widget-get field :glassmacs-type) 'optional-string)
+             (equal value ""))
+        nil value)))
+
+(defun glassmacs-preferences--reload ()
+  "Reload settings, asking before discarding edits to the form."
+  (when (or (not (cl-some
+                  (lambda (item)
+                    (not (equal (glassmacs-preferences--field-value (cdr item))
+                                (widget-get (cdr item) :glassmacs-initial))))
+                  glassmacs-preferences--widgets))
+            (yes-or-no-p "Discard unsaved preference form edits? "))
+    (setq glassmacs-preferences--widgets nil)
+    (glassmacs-preferences)))
+
+(defun glassmacs-preferences--save-field (field)
+  "Save the preference represented by FIELD without overwriting external edits."
+  (require 'cus-edit)
+  (let* ((symbol (widget-get field :glassmacs-symbol))
+         (initial (widget-get field :glassmacs-initial))
+         (value (glassmacs-preferences--field-value field))
+         (previous (default-value symbol))
+         (properties (mapcar (lambda (property)
+                               (cons property (copy-tree (get symbol property))))
+                             '(saved-value theme-value customized-value)))
+         (user-init-file (or user-init-file custom-file)))
+    (unless (equal initial previous)
+      (user-error "%s changed elsewhere; reload Preferences before saving" symbol))
+    (unless (custom-file t)
+      (user-error "Cannot save preferences without an Emacs customization file"))
+    (condition-case error-data
+        (customize-save-variable symbol value)
+      (error
+       (funcall (or (get symbol 'custom-set) #'set-default) symbol previous)
+       (dolist (property properties)
+         (put symbol (car property) (cdr property)))
+       (signal (car error-data) (cdr error-data))))
+    (widget-put field :glassmacs-initial value)
+    (message "Saved %s" symbol)))
 
 (defun glassmacs-preferences ()
-  "Show categorized preferences and the full Emacs Customize interface."
+  "Edit common settings, with links to the full Customize interface."
   (interactive)
   (let ((buffer (get-buffer-create "*Glassmacs Preferences*")))
-    (with-current-buffer buffer
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (insert "Glassmacs Preferences\n\n"
-                "Choose a category, then use Customize's Apply and Save controls.\n"
-                "Existing Emacs preferences and key bindings remain available.\n\n")
-        (dolist (category glassmacs-preferences--categories)
-          (insert-text-button (car category)
-                              'action (let ((group (cadr category)))
-                                        (lambda (_)
-                                          (glassmacs-open-preferences-group group))))
-          (insert "\n"))
-        (insert "\nFrequently used options\n\n")
-        (dolist (option '(("Keyboard profile" glassmacs-keyboard-profile)
-                          ("R console window placement" glassmacs-r-console-placement)
-                          ("R help window placement" glassmacs-r-help-placement)
-                          ("R executable" glassmacs-r-executable)
-                          ("Document rendering: experimental local jobs"
-                           glassmacs-document-use-job-adapter)
-                          ("Open rendered output" glassmacs-render-open-output)))
-          (insert-text-button (car option)
-                              'action (let ((symbol (cadr option)))
-                                        (lambda (_) (glassmacs-preferences--option symbol))))
-          (insert "\n"))
-        (insert "\n")
-        (insert-text-button "Choose Glassmacs light or dark theme (this session)"
-                            'action (lambda (_) (call-interactively #'glassmacs-load-theme)))
-        (insert "\n")
-        (insert-text-button "Advanced: all Emacs Customize settings"
-                            'action (lambda (_) (customize)))
-        (insert "\n")
-        (special-mode)
-        (goto-char (point-min))
-        (setq-local default-directory (expand-file-name "~"))))
-    (pop-to-buffer buffer)))
+    (unless (buffer-local-value 'glassmacs-preferences--widgets buffer)
+      (with-current-buffer buffer
+        (kill-all-local-variables)
+        (setq-local default-directory (expand-file-name "~"))
+	(let ((inhibit-read-only t))
+          (erase-buffer)
+          (remove-overlays)
+          (use-local-map widget-keymap)
+          (setq-local glassmacs-preferences--widgets nil)
+          (insert "Glassmacs Preferences\n\n"
+                  "Change a setting and choose its Save button. Changes are not applied until saved.\n\n")
+          (dolist (spec glassmacs-preferences--fields)
+            (pcase-let* ((`(,symbol ,label ,type . ,rest) spec)
+			 (value (default-value symbol))
+			 (field
+                          (progn
+                            (insert (format "%s: " label))
+                            (pcase type
+                              ('boolean (widget-create 'checkbox :value value))
+                              ('optional-string
+                               (widget-create 'editable-field :size 35 :value (or value "")))
+                              ('choice
+                               (apply #'widget-create 'menu-choice :value value
+                                      (mapcar (lambda (option)
+						(list 'const :tag (car option) (cadr option)))
+                                              (car rest))))))))
+              (widget-put field :glassmacs-symbol symbol)
+              (widget-put field :glassmacs-type type)
+              (widget-put field :glassmacs-initial value)
+              (push (cons symbol field) glassmacs-preferences--widgets)
+              (insert "  ")
+              (widget-create 'push-button :notify
+                             (lambda (&rest _) (glassmacs-preferences--save-field field))
+                             "Save")
+              (insert "\n")))
+          (insert "\nAdvanced categories (Emacs Customize)\n\n")
+          (dolist (category glassmacs-preferences--categories)
+            (widget-create 'push-button
+                           :notify (let ((group (cadr category)))
+                                     (lambda (&rest _)
+                                       (glassmacs-open-preferences-group group)))
+                           (car category))
+            (insert "\n"))
+          (insert "\n")
+          (widget-create 'push-button :notify
+			 (lambda (&rest _) (glassmacs-preferences--reload)) "Reload settings")
+          (insert "\n")
+          (widget-create 'push-button :notify
+			 (lambda (&rest _) (call-interactively #'glassmacs-load-theme))
+			 "Choose light or dark theme (this session)")
+          (insert "\n")
+          (widget-create 'push-button :notify (lambda (&rest _) (customize))
+			 "Advanced: all Emacs Customize settings")
+          (insert "\n")
+          (widget-setup)
+          (goto-char (point-min)))))
+    (glassmacs-menu-display-utility buffer)))
 
 (defvar glassmacs-workflows-menu
   (let ((menu (make-sparse-keymap "Workflows"))

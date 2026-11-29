@@ -18,23 +18,26 @@
 The **Workflows** menu brings together categorized **Preferences**, the
 **R Session Manager**, saved SSH connections, research-job views and
 diagnostics. macOS's usual application **Preferences** item opens the same
-preferences browser. Each category opens the ordinary Emacs Customize editor;
-use its Apply and Save controls to persist changes. The browser also links to
-the complete Emacs Customize interface. Existing Emacs menus and keyboard
-bindings remain available.
+preferences browser. Edit common settings directly and use each row's **Save**
+button; **Reload settings** refreshes the form, asking before discarding
+unsaved edits. Advanced categories open the ordinary Emacs Customize editor,
+and a link opens the complete Customize interface. Existing Emacs menus and
+keyboard bindings remain available.
 
 The session manager shows live session IDs, queue state and optional labels.
-Select a row and use its **Session** menu to open that exact console or queue,
-rename it, or terminate it with confirmation. Open the manager from a source
-document to explicitly link that document to the selected session. Linking
-does not submit commands. In an R source buffer, **New R Console and Link This
-Document** starts a new console and links it; switching consoles does not
-change the link.
+Each session has in-window controls and a **Session** menu to open its exact
+console or queue, rename it, or terminate it with confirmation. The manager
+shows the originating document's host, directory and explicit R target, and
+each console's Emacs host and directory; the latter is not an R `getwd()`
+query. Open the manager from a source document to explicitly link that document
+to a session. Linking does not submit commands. In an R source buffer, **New R
+Console and Link This Document** starts a new console and links it; switching
+consoles does not change the link.
 
 ### Saved remote connections
 
 Use **Workflows → Remote Connections → Saved Connections** to add named SSH
-aliases and favorite absolute remote folders. Entries are stored in the
+aliases and favorite absolute remote folders in an editable form. Entries are stored in the
 Glassmacs Customize file, not in SSH configuration, and contain no password.
 Opening the manager or editing an entry does not connect. **Open folder** or
 **Shell** explicitly connects through the existing TRAMP SSH helpers, so SSH

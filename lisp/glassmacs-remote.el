@@ -11,6 +11,8 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'button)
+(require 'wid-edit)
+(require 'glassmacs-menu)
 
 (defcustom glassmacs-remote-connections nil
   "Saved remote folders as (NAME SSH-ALIAS ABSOLUTE-FOLDER) entries.
@@ -65,18 +67,65 @@ These contain no passwords and do not change SSH configuration."
     (unless entry (user-error "Connection no longer exists: %s" name))
     (glassmacs-remote--validate-connection entry)))
 
-(defun glassmacs-remote-edit-connection (&optional name)
-  "Add a saved connection, or edit the connection named NAME."
-  (interactive)
-  (let* ((old (and name (glassmacs-remote--connection name)))
-         (new-name (read-string "Connection name: " (car old)))
-         (host (read-string "SSH host or alias: " (nth 1 old)))
-         (folder (read-string "Absolute remote folder: " (or (nth 2 old) "/")))
-         (entries (cl-remove name glassmacs-remote-connections
-                             :key #'car :test #'equal)))
+(defvar-local glassmacs-remote--editor-fields nil
+  "Widgets for the connection currently being edited.")
+(defvar-local glassmacs-remote--editor-original nil
+  "Original saved connection, or nil when adding one.")
+
+(defun glassmacs-remote--editor-save ()
+  "Validate and save the connection in the current editor."
+  (let* ((old glassmacs-remote--editor-original)
+         (name (car old))
+         (entry (mapcar (lambda (key)
+                          (widget-value (alist-get key glassmacs-remote--editor-fields)))
+                        '(name host folder))))
+    (when (and old (not (equal old (assoc name glassmacs-remote-connections))))
+      (user-error "This connection changed elsewhere; reopen the editor"))
     (glassmacs-remote--save-connections
-     (append entries (list (list new-name host folder))))
+     (append (cl-remove name glassmacs-remote-connections :key #'car :test #'equal)
+             (list entry)))
+    (quit-window t)
     (glassmacs-remote-connections)))
+
+(defun glassmacs-remote-edit-connection (&optional name)
+  "Open an editable form to add or edit saved connection NAME."
+  (interactive)
+  (let ((existing (get-buffer "*Glassmacs Connection Editor*")))
+    (if existing
+        (progn
+          (glassmacs-menu-display-utility existing)
+          (message "Finish or cancel the open connection editor first"))
+      (let* ((old (and name (copy-tree (glassmacs-remote--connection name))))
+             (buffer (get-buffer-create "*Glassmacs Connection Editor*")))
+        (with-current-buffer buffer
+          (setq-local default-directory (expand-file-name "~"))
+          (let ((inhibit-read-only t))
+            (erase-buffer)
+            (use-local-map widget-keymap)
+            (setq-local glassmacs-remote--editor-original old)
+            (insert (if old "Edit SSH connection\n\n" "Add SSH connection\n\n"))
+            (insert "Saved locally; this form does not connect or store passwords.\n\n")
+            (setq-local glassmacs-remote--editor-fields
+                        (cl-loop for (key label value) in
+                                 `((name "Name" ,(or (car old) ""))
+                                   (host "SSH host or alias" ,(or (nth 1 old) ""))
+                                   (folder "Absolute remote folder" ,(or (nth 2 old) "/")))
+                                 collect
+                                 (progn
+                                   (insert (format "%s: " label))
+                                   (prog1
+                                       (cons key (widget-create 'editable-field
+                                                                :size 45 :value value))
+                                     (insert "\n")))))
+            (insert "\n")
+            (widget-create 'push-button :notify
+                           (lambda (&rest _) (glassmacs-remote--editor-save)) "Save")
+            (insert "  ")
+            (widget-create 'push-button :notify (lambda (&rest _) (quit-window t)) "Cancel")
+            (insert "\n")
+            (widget-setup)
+            (goto-char (point-min))))
+        (glassmacs-menu-display-utility buffer)))))
 
 (defun glassmacs-remote-remove-connection (name)
   "Remove saved connection NAME after confirmation."
@@ -100,8 +149,8 @@ These contain no passwords and do not change SSH configuration."
   (interactive)
   (let ((buffer (get-buffer-create "*Glassmacs Connections*")))
     (with-current-buffer buffer
-      (let ((inhibit-read-only t)
-            (default-directory (expand-file-name "~")))
+      (setq-local default-directory (expand-file-name "~"))
+      (let ((inhibit-read-only t))
         (erase-buffer)
         (insert "Saved SSH connections\n\n")
         (insert-text-button "[Add connection]"
@@ -123,7 +172,7 @@ These contain no passwords and do not change SSH configuration."
         (special-mode)
         (goto-char (point-min))
         (setq-local default-directory (expand-file-name "~"))))
-    (pop-to-buffer buffer)))
+    (glassmacs-menu-display-utility buffer)))
 
 (defconst glassmacs-remote--local-tools '("ssh" "mosh" "tmux")
   "Optional remote-workflow executables checked on the local machine.")

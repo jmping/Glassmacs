@@ -1,6 +1,7 @@
 ;;; test-glassmacs-menu.el --- Tests for dynamic menu key labels -*- lexical-binding: t; -*-
 
 (require 'glassmacs-menu)
+(require 'cus-edit)
 
 (defun glassmacs-menu-test-command ()
   "Command used by dynamic menu key-label tests."
@@ -131,36 +132,175 @@
     (should-not (glassmacs-diagnostics-menu-problems))))
 
 (ert-deftest glassmacs-preferences-display-does-not-connect ()
-  (cl-letf (((symbol-function 'pop-to-buffer) #'ignore)
+  (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
             ((symbol-function 'find-file) (lambda (&rest _) (error "Unexpected file access")))
             ((symbol-function 'shell) (lambda (&rest _) (error "Unexpected shell"))))
     (unwind-protect
         (progn
           (glassmacs-preferences)
           (with-current-buffer "*Glassmacs Preferences*"
-            (should (derived-mode-p 'special-mode))
+            (should (assq 'glassmacs-keyboard-profile glassmacs-preferences--widgets))
             (should (search-forward "Advanced: all Emacs Customize" nil t))))
       (when (get-buffer "*Glassmacs Preferences*")
         (kill-buffer "*Glassmacs Preferences*")))))
 
 (ert-deftest glassmacs-preferences-category-buttons-open-their-own-groups ()
   (let (opened)
-    (cl-letf (((symbol-function 'pop-to-buffer) #'ignore)
+    (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
               ((symbol-function 'glassmacs-open-preferences-group)
                (lambda (group) (push group opened))))
       (unwind-protect
           (progn
             (glassmacs-preferences)
             (with-current-buffer "*Glassmacs Preferences*"
+              (setq-local case-fold-search nil)
               (dolist (category glassmacs-preferences--categories)
                 (should (get (cadr category) 'custom-group))
                 (goto-char (point-min))
                 (search-forward (car category))
-                (button-activate (button-at (1- (point))))))
+                (widget-apply (widget-at (1- (point))) :action)))
             (should (equal (nreverse opened)
                            (mapcar #'cadr glassmacs-preferences--categories))))
         (when (get-buffer "*Glassmacs Preferences*")
           (kill-buffer "*Glassmacs Preferences*"))))))
+
+(ert-deftest glassmacs-preferences-edit-save-and-preserve-unsaved-fields ()
+  (let ((glassmacs-keyboard-profile 'traditional-emacs)
+          (glassmacs-r-executable nil)
+          (custom-file "/tmp/glassmacs-test-custom.el")
+          (user-init-file "/tmp/glassmacs-test-init.el")
+          saved)
+    (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
+                ((symbol-function 'customize-save-variable)
+                 (lambda (symbol value &rest _)
+                   (push (cons symbol value) saved)
+                   (set-default symbol value))))
+        (unwind-protect
+            (progn
+              (glassmacs-preferences)
+              (with-current-buffer "*Glassmacs Preferences*"
+                (let ((profile (alist-get 'glassmacs-keyboard-profile
+                                          glassmacs-preferences--widgets))
+                      (r-path (alist-get 'glassmacs-r-executable
+                                         glassmacs-preferences--widgets)))
+                  (widget-value-set profile 'glassmacs-hybrid)
+                  (widget-value-set r-path "/usr/local/bin/R")
+                  (goto-char (point-min))
+                  (search-forward "Keyboard profile")
+                  (search-forward "Save")
+                  (widget-apply (widget-at (1- (point))) :action)
+                  (should (equal saved '((glassmacs-keyboard-profile . glassmacs-hybrid))))
+                  (should (equal (widget-value r-path) "/usr/local/bin/R"))
+                  (glassmacs-preferences)
+                  (should (equal (widget-value r-path) "/usr/local/bin/R"))
+                  (setq glassmacs-r-executable "/different/R")
+                  (should-error (glassmacs-preferences--save-field r-path) :type 'user-error)
+                  (should (equal (widget-value r-path) "/usr/local/bin/R")))))
+          (when (get-buffer "*Glassmacs Preferences*")
+            (kill-buffer "*Glassmacs Preferences*"))))))
+
+(ert-deftest glassmacs-preferences-field-save-survives-a-new-emacs ()
+  (let* ((directory (make-temp-file "glassmacs-pref-form-" t))
+         (custom-file (expand-file-name "custom.el" directory))
+         (user-init-file custom-file)
+         (glassmacs-r-executable nil)
+         (properties (mapcar (lambda (property)
+                                 (cons property (copy-tree
+                                                 (get 'glassmacs-r-executable property))))
+                               '(saved-value theme-value customized-value))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore))
+            (glassmacs-preferences)
+            (with-current-buffer "*Glassmacs Preferences*"
+              (let ((field (alist-get 'glassmacs-r-executable glassmacs-preferences--widgets)))
+                (widget-value-set field "/opt/example/R")
+                (glassmacs-preferences--save-field field)))
+            (let ((process-environment (copy-sequence process-environment)))
+              (setenv "GLASSMACS_HOME" directory)
+              (with-temp-buffer
+                (should (zerop
+                         (call-process (expand-file-name invocation-name invocation-directory)
+                                       nil t nil "-Q" "--batch"
+                                       "-l" (expand-file-name "init.el" glassmacs-root)
+                                       "--eval" "(prin1 glassmacs-r-executable)")))
+                (goto-char (point-min))
+                (should (search-forward "\"/opt/example/R\"" nil t)))))
+      (when (get-buffer "*Glassmacs Preferences*")
+        (kill-buffer "*Glassmacs Preferences*"))
+      (when-let ((buffer (get-file-buffer custom-file))) (kill-buffer buffer))
+      (dolist (property properties) (put 'glassmacs-r-executable (car property) (cdr property)))
+      (delete-directory directory t))))
+
+(ert-deftest glassmacs-preferences-field-save-failure-restores-value-and-custom-state ()
+  (let* ((glassmacs-r-executable nil)
+         (custom-file "/tmp/glassmacs-test-custom.el")
+         (user-init-file "/tmp/glassmacs-test-init.el")
+         (properties (mapcar (lambda (property)
+                               (cons property (copy-tree
+                                               (get 'glassmacs-r-executable property))))
+                             '(saved-value theme-value customized-value))))
+    (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
+              ((symbol-function 'custom-save-all)
+               (lambda () (error "Cannot write preferences"))))
+      (unwind-protect
+          (progn
+            (glassmacs-preferences)
+            (with-current-buffer "*Glassmacs Preferences*"
+              (let ((field (alist-get 'glassmacs-r-executable glassmacs-preferences--widgets)))
+                (widget-value-set field "/new/R")
+                (should-error (glassmacs-preferences--save-field field))
+                (should-not glassmacs-r-executable)
+                (should (equal (widget-value field) "/new/R"))
+                (dolist (property properties)
+                  (should (equal (get 'glassmacs-r-executable (car property))
+                                 (cdr property)))))))
+        (when (get-buffer "*Glassmacs Preferences*")
+          (kill-buffer "*Glassmacs Preferences*"))))))
+
+(ert-deftest glassmacs-utilities-preserve-originating-document-window ()
+  (save-window-excursion
+    (let ((source (generate-new-buffer " *utility source*")))
+        (unwind-protect
+            (progn
+              (delete-other-windows)
+              (switch-to-buffer source)
+              (let ((origin (selected-window)))
+                (dolist (command '(glassmacs-preferences
+                                   glassmacs-remote-connections
+                                   glassmacs-remote-edit-connection
+                                   glassmacs-diagnostics-r-sessions))
+                  (select-window origin)
+                  (delete-other-windows)
+                  (funcall command)
+                  (should (eq (window-buffer origin) source))
+                  (should-not (eq (selected-window) origin)))))
+          (when (get-buffer "*Glassmacs Preferences*")
+            (kill-buffer "*Glassmacs Preferences*"))
+          (dolist (name '("*Glassmacs Connections*" "*Glassmacs Connection Editor*"
+                          "*Glassmacs R Health*"))
+            (when (get-buffer name) (kill-buffer name)))
+          (kill-buffer source)))))
+
+(ert-deftest glassmacs-utilities-use-local-directories-from-remote-documents ()
+  (require 'tramp)
+  (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
+              ((symbol-function 'tramp-maybe-open-connection)
+               (lambda (&rest _) (error "Unexpected remote connection"))))
+    (unwind-protect
+          (with-temp-buffer
+            (setq default-directory "/ssh:source-host:/work/"
+                  buffer-file-name "/ssh:source-host:/work/source.R")
+            (glassmacs-preferences)
+            (glassmacs-remote-connections)
+            (glassmacs-remote-edit-connection)
+            (glassmacs-diagnostics-r-sessions)
+            (dolist (name '("*Glassmacs Preferences*" "*Glassmacs Connections*"
+                            "*Glassmacs Connection Editor*" "*Glassmacs R Health*"))
+              (should-not (file-remote-p
+                           (buffer-local-value 'default-directory (get-buffer name))))))
+      (dolist (name '("*Glassmacs Preferences*" "*Glassmacs Connections*"
+                        "*Glassmacs Connection Editor*" "*Glassmacs R Health*"))
+          (when (get-buffer name) (kill-buffer name))))))
 
 (provide 'test-glassmacs-menu)
 ;;; test-glassmacs-menu.el ends here

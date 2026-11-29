@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'glassmacs-remote)
+(require 'cus-edit)
 
 (ert-deftest glassmacs-remote-path-construction-uses-tramp-and-preserves-path ()
   (should (equal (glassmacs-remote-make-path "research" "/home/me/a file.R")
@@ -74,7 +75,7 @@
                        arguments (cons startfile switches))
                  (get-buffer-create (format "*%s*" name))))
               ((symbol-function 'term-char-mode) #'ignore)
-              ((symbol-function 'pop-to-buffer) #'ignore))
+              ((symbol-function 'glassmacs-menu-display-utility) #'ignore))
       (unwind-protect
           (progn
             (glassmacs-remote-mosh "research")
@@ -233,6 +234,49 @@
       (dolist (property properties)
         (should (equal (get 'glassmacs-remote-connections (car property))
                        (cdr property)))))))
+
+(ert-deftest glassmacs-remote-connection-form-validates-and-saves-without-network ()
+  (let ((glassmacs-remote-connections '(("Old" "cluster" "/old")))
+        (custom-file "/tmp/glassmacs-test-custom.el")
+        (user-init-file "/tmp/glassmacs-test-init.el")
+        saved)
+    (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
+              ((symbol-function 'quit-window) #'ignore)
+              ((symbol-function 'glassmacs-remote-connections) #'ignore)
+              ((symbol-function 'find-file) (lambda (&rest _) (error "Unexpected connection")))
+              ((symbol-function 'shell) (lambda (&rest _) (error "Unexpected shell")))
+              ((symbol-function 'customize-save-variable)
+               (lambda (_symbol value) (setq saved value))))
+      (unwind-protect
+          (progn
+            (glassmacs-remote-edit-connection "Old")
+            (with-current-buffer "*Glassmacs Connection Editor*"
+              (let ((fields glassmacs-remote--editor-fields))
+                (should (equal (widget-value (alist-get 'host fields)) "cluster"))
+                (widget-value-set (alist-get 'name fields) "New")
+                (widget-value-set (alist-get 'folder fields) "relative")
+                (should-error (glassmacs-remote--editor-save) :type 'user-error)
+                (should-not saved)
+                (widget-value-set (alist-get 'folder fields) "/new folder")
+                (goto-char (point-min))
+                (search-forward "[Save]")
+                (widget-apply (widget-at (1- (point))) :action)
+                (should (equal saved '(("New" "cluster" "/new folder")))))))
+        (when (get-buffer "*Glassmacs Connection Editor*")
+          (kill-buffer "*Glassmacs Connection Editor*"))))))
+
+(ert-deftest glassmacs-remote-connection-form-rejects-stale-edit ()
+  (let ((glassmacs-remote-connections '(("Old" "cluster" "/old"))))
+    (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore))
+      (unwind-protect
+          (progn
+            (glassmacs-remote-edit-connection "Old")
+            (setq glassmacs-remote-connections '(("Old" "cluster" "/changed")))
+            (with-current-buffer "*Glassmacs Connection Editor*"
+              (should-error (glassmacs-remote--editor-save) :type 'user-error)
+              (should (equal glassmacs-remote-connections '(("Old" "cluster" "/changed"))))))
+        (when (get-buffer "*Glassmacs Connection Editor*")
+          (kill-buffer "*Glassmacs Connection Editor*"))))))
 
 (provide 'test-glassmacs-remote)
 ;;; test-glassmacs-remote.el ends here
