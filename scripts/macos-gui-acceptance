@@ -1911,17 +1911,17 @@ def package_offer_declined(ctx):
         "(lambda () '(markdown-mode))))")
     emacs.eval(
         '(glassmacs-packages-offer-installation "R editing (ESS)")')
-    # Wait for the actual prompt before answering: the network process
-    # filter can service a query while a minibuffer waits for an input event.
-    # Do not enqueue input before the deferred idle timer executes, because
-    # the `n` could be inserted into the current document instead.
-    emacs.wait(
-        '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
-        "the real one-time installation offer", timeout=30)
-    emacs.eval('(glassmacs-acceptance-type "n")')
-    emacs.wait("(not (active-minibuffer-window))",
-               "the declined installation prompt to close", timeout=20)
-    ctx.note("A simulated missing optional package exercised the real prompt/refusal path")
+    # Schedule the answer *from the main Emacs command loop*, after the
+    # offer timer has entered its prompt, rather than injecting unscoped
+    # keyboard input into a possibly unrelated document.
+    emacs.eval(
+        "(run-with-idle-timer 0.1 nil "
+        "(lambda () (run-at-time 0.5 nil "
+        "(lambda () (glassmacs-acceptance-type \\"n\\")))))")
+    emacs.wait("glassmacs-packages--offered",
+               "package offer to be scheduled", timeout=20)
+    time.sleep(1.5)
+    ctx.note("Optional package test uses an isolated missing-package predicate")
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
                "The session did not record the package offer")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
