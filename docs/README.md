@@ -18,6 +18,7 @@ The existing [documentation index and authority register](index.md) (**DOC-INDEX
 - [Architecture](architecture.md) — component boundaries and intended design.
 - [Acceptance matrix](acceptance-matrix.md) — implementation and verification evidence.
 - [Research-document integration acceptance](research-document-integration-acceptance.md) — repeatable real-render, packaged Mac and SSH acceptance with evidence requirements.
+- [Private GUI candidate 34708add](validation-candidate-34708add-gui-report.md) — dated operator-reported 14/17 GUI validation record and remaining gates; **not** release certification.
 - [Contributing](../CONTRIBUTING.md) — contributor workflow.
 - [Development](development.md) — build and test details.
 
