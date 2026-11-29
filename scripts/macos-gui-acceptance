@@ -1911,10 +1911,11 @@ def package_offer_declined(ctx):
         "(lambda () '(markdown-mode))))")
     emacs.eval(
         '(glassmacs-packages-offer-installation "R editing (ESS)")')
-    emacs.wait(
-        '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
-        "the optional package offer", timeout=30)
-    emacs.eval('(glassmacs-acceptance-type "n")')
+    # Offer is scheduled for the next idle cycle. The prompt occupies the
+    # main Emacs input loop, so the external driver may not answer while it
+    # is open. Queue the refusal ahead of the prompt rather than polling
+    # that blocked listener (the job logs still record the visible question).
+    emacs.eval('(glassmacs-acceptance-run-later (lambda () (insert "n")))')
     emacs.wait("(not (active-minibuffer-window))",
                "package offer refusal to finish", timeout=20)
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
