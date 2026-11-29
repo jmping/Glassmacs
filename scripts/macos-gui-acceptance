@@ -1917,6 +1917,8 @@ def package_offer_declined(ctx):
     emacs.eval('(glassmacs-acceptance-type "n")')
     emacs.wait("(not (active-minibuffer-window))",
                "the declined optional package question to close", timeout=20)
+    ctx.expect(emacs.eval("glassmacs-packages--offered"),
+               "The one-time optional package prompt was never registered")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
                "Declining the offer started an installation")
     elpa = home / "elpa"
