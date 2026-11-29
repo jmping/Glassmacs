@@ -8,6 +8,13 @@
 > **Coverage:** Dated history of documentation authority and coverage changes  
 > **Supersedes:** None
 
+## 2026-11-29 — private GUI validation evidence and release gates
+
+- **DOC-CANDIDATE-GUI-34708ADD:** registered the operator-reported exact-candidate results (14 PASS, 3 NOT RUN; 5/5 for four recovered GUI scenarios), without asserting independent examination of local evidence, clean-install success or human acceptance.
+- **DOC-RESEARCH-ACCEPT:** reconciled its former blanket GUI NOT RUN status with the observed subset while retaining the research-render, live packaged ESS/R, Intel, SSH and signed-distribution blockers.
+- **DOC-ACCEPT:** added a packaged-ESS/R GUI smoke procedure to R-001 without treating unrun Cocoa tests as passed.
+- These changes do not establish full beta acceptance or authorize a public release.
+
 ## 2026-11-06 — R console frame placement
 
 - **DOC-R-WORKFLOWS:** documented the console placement options, ESS startup handoff, and a reproducible local macOS procedure covering two sessions, tabs, explicit splits and session switching.
