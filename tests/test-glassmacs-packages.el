@@ -146,7 +146,8 @@ nor while another question is open."
       (should-not (memq 'ess (glassmacs-missing-optional-packages)))
       (should (memq 'auctex (glassmacs-missing-optional-packages)))))
   (let ((glassmacs-bundled-ess-directory nil))
-    (cl-letf (((symbol-function 'package-installed-p) (lambda (&rest _) nil)))
+    (cl-letf (((symbol-function 'package-installed-p) (lambda (&rest _) nil))
+              ((symbol-function 'locate-library) (lambda (&rest _) nil)))
       (should (memq 'ess (glassmacs-missing-optional-packages))))))
 
 (ert-deftest glassmacs-packages-bundled-ess-is-appended-and-yields-to-user-install ()
