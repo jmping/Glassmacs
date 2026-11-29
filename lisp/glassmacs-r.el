@@ -37,9 +37,10 @@ the user changed it independently while the override was active."
   (glassmacs-r--sync-executable value))
 
 (defcustom glassmacs-r-executable nil
-  "Optional path or command name for the R executable.
+  "Optional path or command name for the local R executable.
 When nil, use ESS's own setting, normally R discovered on PATH.
-Changing this preference affects future R starts, not running sessions."
+Changing this preference affects future R starts, not running sessions.
+SSH-hosted sessions use `glassmacs-remote-r-executable' instead."
   :type '(choice (const :tag "Discover on PATH" nil) file)
   :set #'glassmacs-r--set-executable
   :group 'glassmacs-r)

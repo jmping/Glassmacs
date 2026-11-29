@@ -55,7 +55,9 @@ Do not include command text, process output, paths, or environment values."
                               ((glassmacs-sessions-ready-p session) "idle")
                               (t "waiting"))))
          (list (glassmacs-session-id session)
-               (vector (glassmacs-session-id session)
+               (vector (format "%s @ %s" (glassmacs-session-id session)
+                               (glassmacs-remote-execution-label
+                                (glassmacs-r-session-execution-identity session)))
                        activity
                        (if (glassmacs-session-paused session) "paused" "active")
                        (number-to-string (length pending))
