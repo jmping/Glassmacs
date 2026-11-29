@@ -1907,17 +1907,16 @@ def package_offer_declined(ctx):
         "glassmacs-offer-package-installation t) "
         "(advice-add 'glassmacs-missing-optional-packages :override "
         "(lambda () '(markdown-mode))))")
-    # The offer is scheduled on idle; the driver can observe the prompt
-    # asynchronously. Refuse it through the same queued key input that
-    # normal GUI acceptance scenarios use.
+    # The actual release bundle has ESS. This probes the prompt and refusal
+    # without mutating the app or claiming a truly absent bundled ESS.
     emacs.eval(
         '(glassmacs-packages-offer-installation "R editing (ESS)")')
     emacs.wait(
         '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
-        "the optional package installation offer", timeout=30)
+        "the optional installation offer", timeout=30)
     emacs.eval('(glassmacs-acceptance-type "n")')
     emacs.wait("(not (active-minibuffer-window))",
-               "the declined optional package question to close", timeout=20)
+               "the declined package offer to close", timeout=20)
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
                "The one-time optional package prompt was never registered")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
