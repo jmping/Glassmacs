@@ -218,6 +218,49 @@ class GUIHarnessTests(unittest.TestCase):
         instance.emacs.eval.assert_called_once()
         instance.kill_quietly.assert_not_called()
 
+    def test_user_init_traps_are_confined_to_disposable_home(self):
+        scenario = next(entry["function"] for entry in NAMESPACE["SCENARIOS"]
+                        if entry["name"] == "user-emacs-init-is-not-loaded")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            harness = self.fake_harness()
+            harness.work = root
+            harness.app = root / "Glassmacs.app"
+            instance = mock.Mock()
+            instance.emacs.eval.return_value = {
+                "init": False, "program": str(root / "Glassmacs.app"
+                                               / "Contents/MacOS/Emacs")}
+            settings = []
+
+            def home_for(_name):
+                home = root / "home-trap"
+                home.mkdir()
+                return home
+
+            def launch(home, env=None):
+                settings.append((home, env))
+                return instance
+
+            harness.new_home = home_for
+            harness.launch = launch
+            ctx = Context()
+            ctx.harness = harness
+            ctx.ready = lambda _instance: None
+            scenario(ctx)
+            self.assertEqual(len(settings), 1)
+            isolated = root / "home-trap/ordinary-emacs-home"
+            self.assertEqual(settings[0][1]["HOME"], str(isolated))
+            self.assertEqual(settings[0][1]["XDG_CONFIG_HOME"],
+                             str(isolated / ".config"))
+            for file in (isolated / ".emacs.d/init.el",
+                         isolated / ".emacs.d/early-init.el",
+                         isolated / ".config/emacs/init.el",
+                         isolated / ".config/emacs/early-init.el"):
+                self.assertTrue(file.is_file())
+                self.assertIn("write-region", file.read_text())
+            self.assertFalse((root / "user-init-was-loaded").exists())
+            instance.quit.assert_called_once()
+
     def test_gui_run_lock_refuses_concurrent_scenario_processes(self):
         acquire = NAMESPACE["acquire_gui_run_lock"]
         with tempfile.TemporaryDirectory() as directory:
