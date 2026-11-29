@@ -64,9 +64,12 @@ session with `M-x glassmacs-r-start` (or the usual `M-x R`). ESS's existing
 `glassmacs-r-send-function`, and `glassmacs-r-send-buffer`.
 
 Set `glassmacs-r-executable` in `~/.config/glassmacs/custom.el` to override
-ESS's `inferior-ess-r-program` setting. No platform-specific R path is
-assumed. ESS provides completion, help, syntax highlighting, and project-aware
-session behavior.
+ESS's `inferior-ess-r-program` setting. Saving a change affects future R
+starts even if ESS is already loaded; running sessions are unchanged.
+Clearing it restores ESS's previous setting, normally `R` on PATH, without
+overwriting an independent ESS change. No platform-specific R path is assumed.
+ESS provides completion, help, syntax highlighting, and project-aware session
+behavior.
 
 ### R console window placement
 

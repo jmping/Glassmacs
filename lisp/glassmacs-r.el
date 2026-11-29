@@ -6,19 +6,49 @@
   "R and ESS integration for Glassmacs."
   :group 'glassmacs)
 
+(defvar inferior-ess-r-program)
+(defvar glassmacs-r--ess-previous-program nil
+  "ESS program in use before the current Glassmacs override.")
+(defvar glassmacs-r--ess-applied-program nil
+  "Last program applied to ESS by Glassmacs, or nil.")
+
+(defun glassmacs-r--sync-executable (value)
+  "Apply executable override VALUE to loaded ESS without starting a process.
+When the override is cleared, restore the previous ESS program unless
+the user changed it independently while the override was active."
+  (when (and (featurep 'ess-r-mode) (boundp 'inferior-ess-r-program))
+    (let ((current (default-value 'inferior-ess-r-program)))
+      (cond
+       (value
+        (unless (and glassmacs-r--ess-applied-program
+                     (equal current glassmacs-r--ess-applied-program))
+          (setq glassmacs-r--ess-previous-program current))
+        (set-default 'inferior-ess-r-program value)
+        (setq glassmacs-r--ess-applied-program value))
+       (glassmacs-r--ess-applied-program
+        (when (equal current glassmacs-r--ess-applied-program)
+          (set-default 'inferior-ess-r-program glassmacs-r--ess-previous-program))
+        (setq glassmacs-r--ess-applied-program nil
+              glassmacs-r--ess-previous-program nil))))))
+
+(defun glassmacs-r--set-executable (symbol value)
+  "Set SYMBOL to VALUE and update ESS if it is already loaded."
+  (set-default symbol value)
+  (glassmacs-r--sync-executable value))
+
 (defcustom glassmacs-r-executable nil
   "Optional path or command name for the R executable.
-When nil, ESS uses its normal PATH-based discovery."
+When nil, use ESS's own setting, normally R discovered on PATH.
+Changing this preference affects future R starts, not running sessions."
   :type '(choice (const :tag "Discover on PATH" nil) file)
+  :set #'glassmacs-r--set-executable
   :group 'glassmacs-r)
 
-(defvar inferior-ess-r-program)
 (defvar ess-local-process-name)
 
 (defun glassmacs-r--configure-ess ()
   "Configure ESS without replacing its keymaps."
-  (when glassmacs-r-executable
-    (setq inferior-ess-r-program glassmacs-r-executable)))
+  (glassmacs-r--sync-executable (default-value 'glassmacs-r-executable)))
 
 (defun glassmacs-r-mode ()
   "Use ESS's R mode when available, otherwise fall back to `fundamental-mode'.

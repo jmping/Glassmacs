@@ -257,6 +257,104 @@
         (when (get-buffer "*Glassmacs Preferences*")
           (kill-buffer "*Glassmacs Preferences*"))))))
 
+(defmacro glassmacs-test-with-loaded-ess (program &rest body)
+  "Run BODY with a simulated loaded ESS whose program is PROGRAM."
+  (declare (indent 1))
+  `(let ((had-program (default-boundp 'inferior-ess-r-program))
+         (old-program (and (default-boundp 'inferior-ess-r-program)
+                           (default-value 'inferior-ess-r-program)))
+         (original-featurep (symbol-function 'featurep)))
+     (unwind-protect
+         (progn
+           (set-default 'inferior-ess-r-program ,program)
+           (cl-letf (((symbol-function 'featurep)
+                      (lambda (feature &optional subfeature)
+                        (if (eq feature 'ess-r-mode)
+                            t
+                          (funcall original-featurep feature subfeature)))))
+             ,@body))
+       (if had-program
+           (set-default 'inferior-ess-r-program old-program)
+         (makunbound 'inferior-ess-r-program)))))
+
+(ert-deftest glassmacs-preferences-r-executable-updates-loaded-ess-and-reset ()
+  (glassmacs-test-with-loaded-ess "R"
+   (let ((glassmacs-r-executable nil)
+        (glassmacs-r--ess-previous-program nil)
+        (glassmacs-r--ess-applied-program nil)
+        (custom-file "/tmp/glassmacs-test-custom.el")
+        (user-init-file "/tmp/glassmacs-test-init.el")
+        seen checked)
+    (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
+              ((symbol-function 'customize-save-variable)
+               (lambda (symbol value &rest _)
+                 (funcall (get symbol 'custom-set) symbol value)))
+              ((symbol-function 'locate-library) (lambda (&rest _) "/tmp/ess-site.el"))
+              ((symbol-function 'executable-find)
+               (lambda (program &rest _) (push program checked) "/tmp/R"))
+              ((symbol-function 'call-interactively)
+               (lambda (&rest _)
+                 (push (default-value 'inferior-ess-r-program) seen)
+                 (user-error "Test stops before launching R"))))
+      (unwind-protect
+          (progn
+            (glassmacs-preferences)
+            (with-current-buffer "*Glassmacs Preferences*"
+              (let ((field (alist-get 'glassmacs-r-executable
+                                      glassmacs-preferences--widgets)))
+                (widget-value-set field "/opt/other/R")
+                (glassmacs-preferences--save-field field)
+                (should-error (glassmacs-r-start-session) :type 'user-error)
+                (widget-value-set field "")
+                (glassmacs-preferences--save-field field)
+                (should-error (glassmacs-r-start-session) :type 'user-error)
+                (should (equal (nreverse checked) '("/opt/other/R" "R")))
+                (should (equal (nreverse seen) '("/opt/other/R" "R"))))))
+        (when (get-buffer "*Glassmacs Preferences*")
+          (kill-buffer "*Glassmacs Preferences*")))))))
+
+(ert-deftest glassmacs-r-executable-override-preserves-independent-ess-setting ()
+  (glassmacs-test-with-loaded-ess "/custom/R"
+   (let ((glassmacs-r-executable "/saved/R")
+        (glassmacs-r--ess-previous-program nil)
+        (glassmacs-r--ess-applied-program nil))
+    (glassmacs-r--configure-ess)
+    (should (equal (default-value 'inferior-ess-r-program) "/saved/R"))
+    (glassmacs-r--set-executable 'glassmacs-r-executable nil)
+    (should (equal (default-value 'inferior-ess-r-program) "/custom/R"))
+    (glassmacs-r--set-executable 'glassmacs-r-executable "/another/R")
+    (set-default 'inferior-ess-r-program "/independent/R")
+    (glassmacs-r--set-executable 'glassmacs-r-executable nil)
+    (should (equal (default-value 'inferior-ess-r-program) "/independent/R")))))
+
+(ert-deftest glassmacs-preferences-r-executable-failed-save-restores-ess ()
+  (glassmacs-test-with-loaded-ess "R"
+    (let ((glassmacs-r-executable nil)
+          (glassmacs-r--ess-previous-program nil)
+          (glassmacs-r--ess-applied-program nil)
+          (custom-file "/tmp/glassmacs-test-custom.el")
+          (user-init-file "/tmp/glassmacs-test-init.el"))
+      (glassmacs-r--set-executable 'glassmacs-r-executable "/original/R")
+      (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
+                ((symbol-function 'customize-save-variable)
+                 (lambda (symbol value &rest _)
+                   (funcall (get symbol 'custom-set) symbol value)
+                   (error "Simulated save failure"))))
+        (unwind-protect
+            (progn
+              (glassmacs-preferences)
+              (with-current-buffer "*Glassmacs Preferences*"
+                (let ((field (alist-get 'glassmacs-r-executable
+                                        glassmacs-preferences--widgets)))
+                  (widget-value-set field "/other/R")
+                  (should-error (glassmacs-preferences--save-field field))
+                  (should (equal glassmacs-r-executable "/original/R"))
+                  (should (equal (default-value 'inferior-ess-r-program) "/original/R"))
+                  (glassmacs-r--set-executable 'glassmacs-r-executable nil)
+                  (should (equal (default-value 'inferior-ess-r-program) "R")))))
+          (when (get-buffer "*Glassmacs Preferences*")
+            (kill-buffer "*Glassmacs Preferences*")))))))
+
 (ert-deftest glassmacs-utilities-preserve-originating-document-window ()
   (save-window-excursion
     (let ((source (generate-new-buffer " *utility source*")))
