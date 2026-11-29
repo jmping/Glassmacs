@@ -627,14 +627,14 @@ title = "ESS, R and Quarto run from the app"
 severity = "P1"
 evidence = ["glassmacs:issue-34-other-risks"]
 exposure = "Subprocesses need the imported PATH and the R installation's Quartz device."
-layers = ["A", "D"]
-tests = ["ert:glassmacs-ess-starts-r-and-evaluates-when-available", "ert:glassmacs-chunks-run-in-a-real-r-session"]
+layers = ["A", "C", "D"]
+tests = ["ert:glassmacs-ess-starts-r-and-evaluates-when-available", "ert:glassmacs-chunks-run-in-a-real-r-session", "gui:packaged-live-ess-r-console"]
 implemented = "yes"
 automated = "partial"
 packaged_app = "NOT RUN"
 clean_machine = "NOT RUN"
 manual = ["With CRAN R installed, start R from the R menu, evaluate plot(cars): a Quartz window shows the plot and editing focus returns to the document."]
-rationale = "R is not installed on the macOS runner; ESS/R runs in the Linux integration job."
+rationale = "Linux CI runs real ESS/R; packaged macOS has a dedicated GUI smoke scenario that remains NOT RUN until executed on a physical Mac with R installed. Quartz/Intel/multi-console remain manual gates."
 
 [[check]]
 id = "RCONSOLE-001"
