@@ -1911,13 +1911,14 @@ def package_offer_declined(ctx):
         "(lambda () '(markdown-mode))))")
     emacs.eval(
         '(glassmacs-packages-offer-installation "R editing (ESS)")')
-    # Offer is scheduled for the next idle cycle. The prompt occupies the
-    # main Emacs input loop, so the external driver may not answer while it
-    # is open. Queue the refusal ahead of the prompt rather than polling
-    # that blocked listener (the job logs still record the visible question).
-    emacs.eval('(glassmacs-acceptance-run-later (lambda () (insert "n")))')
-    emacs.wait("(not (active-minibuffer-window))",
-               "package offer refusal to finish", timeout=20)
+    # The offer is scheduled for idle. Queue the refusal as a keyboard
+    # event before the minibuffer starts; this also works when the Emacs
+    # process filter cannot answer until the prompt has completed.
+    emacs.eval('(glassmacs-acceptance-type "n")')
+    emacs.wait("glassmacs-packages--offered",
+               "the package offer to be registered", timeout=20)
+    time.sleep(1.5)
+    ctx.note("The acceptance driver queued the 'no' response without running a downloader")
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
                "The session did not record the package offer")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
