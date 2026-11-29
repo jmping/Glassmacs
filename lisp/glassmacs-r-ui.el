@@ -68,9 +68,7 @@ these same commands, so they cannot disagree about the queue."
       '(menu-item "Link Console…" glassmacs-r-select-session
                   :enable (glassmacs-r-ui--menu-has-session-p)))
     (define-key menu [start]
-      '(menu-item "Start R and Target This Buffer" glassmacs-r-start-and-target-session))
-    (define-key menu [start-unbound]
-      '(menu-item "New R Console" glassmacs-r-new-console))
+      '(menu-item "New R Console and Link This Document" glassmacs-r-start-and-target-session))
     (define-key menu [switch-console]
       '(menu-item "Switch R Console…" glassmacs-r-switch-console
                   :enable (glassmacs-r-ui--menu-has-session-p)))
@@ -88,11 +86,15 @@ these same commands, so they cannot disagree about the queue."
                   :enable glassmacs-r-target-session))
     (define-key menu [show-target]
       '(menu-item "Show Current R Target" glassmacs-r-show-target-session))
+    (define-key menu [directories]
+      '(menu-item "Inspect Document and R Directories" glassmacs-r-inspect-directories))
     (define-key menu [clear-target]
       '(menu-item "Clear R Target" glassmacs-r-clear-session-target
                   :enable glassmacs-r-target-session))
     (define-key menu [list-sessions]
       '(menu-item "List R Sessions" glassmacs-r-list-sessions))
+    (define-key menu [manage-sessions]
+      '(menu-item "R Session Manager…" glassmacs-diagnostics-r-sessions))
     (define-key menu [graphics-separator] menu-bar-separator)
     (define-key menu [graphics-list]
       '(menu-item "List Graphics Devices" glassmacs-r-graphics-list-devices
@@ -149,6 +151,8 @@ these same commands, so they cannot disagree about the queue."
                   :enable (glassmacs-r-ui--menu-has-session-p)))
     (define-key menu [list-sessions]
       '(menu-item "List R Sessions" glassmacs-r-list-sessions))
+    (define-key menu [manage-sessions]
+      '(menu-item "R Session Manager…" glassmacs-diagnostics-r-sessions))
     (define-key menu [start]
       '(menu-item "Start Another R Session" glassmacs-r-start-session))
     (define-key menu [history]
@@ -190,6 +194,8 @@ comint's Break, Stop and Kill without modifying comint's shared map.")
   (let ((menu (make-sparse-keymap "R")))
     (define-key menu [list-sessions]
       '(menu-item "List R Sessions" glassmacs-r-list-sessions))
+    (define-key menu [manage-sessions]
+      '(menu-item "R Session Manager…" glassmacs-diagnostics-r-sessions))
     (define-key menu [new-console]
       '(menu-item "New R Console" glassmacs-r-new-console))
     (define-key menu [switch-console]
@@ -241,7 +247,7 @@ Closing that help frame must not close or discard the source document."
     (glassmacs-run-paragraph "Run Paragraph" glassmacs-r-send-paragraph "next-page")
     (glassmacs-run-function "Run Function" glassmacs-r-send-function "jump-to")
     (glassmacs-run-buffer "Run Buffer" glassmacs-r-send-buffer "next-page")
-    (glassmacs-new-console "New R Console" glassmacs-r-new-console "open")
+    (glassmacs-new-console "New R Console and Link Document" glassmacs-r-new-console "open")
     (glassmacs-link-console "Link Console…" glassmacs-r-select-session "open")
     (glassmacs-show-console "Show Console" glassmacs-r-inspect-session "open")
     (glassmacs-queue "Queue" glassmacs-r-show-queue "index")

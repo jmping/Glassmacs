@@ -25,6 +25,8 @@
 (require 'glassmacs-appearance)
 (require 'glassmacs-aquamacs-toolbar)
 
+(glassmacs-menu-install-workflows)
+
 (setq custom-file (expand-file-name "custom.el" user-emacs-directory))
 ;; Glassmacs starts Emacs with -Q, so Emacs believes no init file was read
 ;; and refuses to save customizations ("would overwrite existing

@@ -13,6 +13,40 @@
 
 ## ESS and R
 
+### Finding workflows and preferences
+
+The **Workflows** menu brings together categorized **Preferences**, the
+**R Session Manager**, saved SSH connections, research-job views and
+diagnostics. macOS's usual application **Preferences** item opens the same
+preferences browser. Each category opens the ordinary Emacs Customize editor;
+use its Apply and Save controls to persist changes. The browser also links to
+the complete Emacs Customize interface. Existing Emacs menus and keyboard
+bindings remain available.
+
+The session manager shows live session IDs, queue state and optional labels.
+Select a row and use its **Session** menu to open that exact console or queue,
+rename it, or terminate it with confirmation. Open the manager from a source
+document to explicitly link that document to the selected session. Linking
+does not submit commands. In an R source buffer, **New R Console and Link This
+Document** starts a new console and links it; switching consoles does not
+change the link.
+
+### Saved remote connections
+
+Use **Workflows → Remote Connections → Saved Connections** to add named SSH
+aliases and favorite absolute remote folders. Entries are stored in the
+Glassmacs Customize file, not in SSH configuration, and contain no password.
+Opening the manager or editing an entry does not connect. **Open folder** or
+**Shell** explicitly connects through the existing TRAMP SSH helpers, so SSH
+configuration, host-key checks and authentication continue to apply. Mosh is
+an optional separate terminal action. These helpers do not establish remote
+R, remote rendering, durable jobs, or remote Shiny support.
+
+Research jobs are experimental, opt-in and limited to the current Emacs
+session. Remembered build outputs are separately opt-in local path records,
+not durable jobs; neither feature implies remote execution. Rendering, Shiny,
+graphics and spelling still require their respective local tools or packages.
+
 Install ESS with **Glassmacs → Install R & Document Packages…** in the app,
 or `./scripts/bootstrap` from a source checkout; both run
 `glassmacs-install-optional-packages`. `.R` and `.r` files use ESS's

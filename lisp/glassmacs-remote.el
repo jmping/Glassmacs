@@ -8,6 +8,123 @@
   (require 'term)
   (require 'tramp))
 
+(require 'cl-lib)
+(require 'subr-x)
+(require 'button)
+
+(defcustom glassmacs-remote-connections nil
+  "Saved remote folders as (NAME SSH-ALIAS ABSOLUTE-FOLDER) entries.
+These contain no passwords and do not change SSH configuration."
+  :type '(repeat (list (string :tag "Name")
+                       (string :tag "SSH host or alias")
+                       (string :tag "Absolute remote folder")))
+  :group 'glassmacs-remote)
+
+(defun glassmacs-remote--validate-connection (entry)
+  "Validate saved connection ENTRY and return it."
+  (unless (and (proper-list-p entry) (= (length entry) 3)
+               (stringp (car entry))
+               (not (string-empty-p (string-trim (car entry))))
+               (not (string-match-p "[\n\r]" (car entry))))
+    (user-error "A connection needs a nonempty single-line name, host and folder"))
+  (glassmacs-remote--validate-host (nth 1 entry))
+  (glassmacs-remote--validate-path (nth 2 entry))
+  (when (or (file-remote-p (nth 2 entry))
+            (string-match-p "[\n\r]" (nth 2 entry)))
+    (user-error "Use a local-style absolute remote folder, without a TRAMP prefix"))
+  entry)
+
+(defun glassmacs-remote--save-connections (entries)
+  "Validate and persist ENTRIES without changing them on failure."
+  (require 'cus-edit)
+  (let (names)
+    (dolist (entry entries)
+      (glassmacs-remote--validate-connection entry)
+      (when (member (car entry) names)
+        (user-error "Connection name already exists: %s" (car entry)))
+      (push (car entry) names)))
+  (let ((previous (default-value 'glassmacs-remote-connections))
+        (properties (mapcar (lambda (property)
+                              (cons property (copy-tree
+                                              (get 'glassmacs-remote-connections property))))
+                            '(saved-value theme-value customized-value)))
+        (user-init-file (or user-init-file custom-file)))
+    (unless (custom-file t)
+      (user-error "Cannot save connections without an Emacs customization file"))
+    (condition-case error-data
+        (customize-save-variable 'glassmacs-remote-connections entries)
+      (error
+       (set-default 'glassmacs-remote-connections previous)
+       (dolist (property properties)
+         (put 'glassmacs-remote-connections (car property) (cdr property)))
+       (signal (car error-data) (cdr error-data))))))
+
+(defun glassmacs-remote--connection (name)
+  "Find and validate saved connection NAME."
+  (let ((entry (assoc name glassmacs-remote-connections)))
+    (unless entry (user-error "Connection no longer exists: %s" name))
+    (glassmacs-remote--validate-connection entry)))
+
+(defun glassmacs-remote-edit-connection (&optional name)
+  "Add a saved connection, or edit the connection named NAME."
+  (interactive)
+  (let* ((old (and name (glassmacs-remote--connection name)))
+         (new-name (read-string "Connection name: " (car old)))
+         (host (read-string "SSH host or alias: " (nth 1 old)))
+         (folder (read-string "Absolute remote folder: " (or (nth 2 old) "/")))
+         (entries (cl-remove name glassmacs-remote-connections
+                             :key #'car :test #'equal)))
+    (glassmacs-remote--save-connections
+     (append entries (list (list new-name host folder))))
+    (glassmacs-remote-connections)))
+
+(defun glassmacs-remote-remove-connection (name)
+  "Remove saved connection NAME after confirmation."
+  (glassmacs-remote--connection name)
+  (when (yes-or-no-p (format "Remove saved connection %s? " name))
+    (glassmacs-remote--save-connections
+     (cl-remove name glassmacs-remote-connections :key #'car :test #'equal))
+    (glassmacs-remote-connections)))
+
+(defun glassmacs-remote--connection-action (name action)
+  "Perform ACTION on saved connection NAME."
+  (let ((entry (glassmacs-remote--connection name)))
+    (pcase action
+      ('open (glassmacs-remote-open (nth 1 entry) (nth 2 entry)))
+      ('shell (glassmacs-remote-shell (nth 1 entry) (nth 2 entry)))
+      ('edit (glassmacs-remote-edit-connection name))
+      ('remove (glassmacs-remote-remove-connection name)))))
+
+(defun glassmacs-remote-connections ()
+  "Show saved SSH folders without contacting any host."
+  (interactive)
+  (let ((buffer (get-buffer-create "*Glassmacs Connections*")))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t)
+            (default-directory (expand-file-name "~")))
+        (erase-buffer)
+        (insert "Saved SSH connections\n\n")
+        (insert-text-button "[Add connection]"
+                            'action (lambda (_) (glassmacs-remote-edit-connection)))
+        (insert "\n\nOpening a folder or shell connects using your SSH configuration.\n"
+                "Passwords are not saved here. Remote R, rendering and Shiny are not provided.\n\n")
+        (dolist (entry glassmacs-remote-connections)
+          (glassmacs-remote--validate-connection entry)
+          (let ((name (car entry)))
+            (insert (format "%s  —  %s:%s\n  " name (nth 1 entry) (nth 2 entry)))
+            (dolist (action '((open . "Open folder") (shell . "Shell")
+                              (edit . "Edit") (remove . "Remove")))
+              (insert-text-button
+               (format "[%s]" (cdr action))
+               'action (let ((name name) (operation (car action)))
+                         (lambda (_) (glassmacs-remote--connection-action name operation))))
+              (insert " "))
+            (insert "\n\n")))
+        (special-mode)
+        (goto-char (point-min))
+        (setq-local default-directory (expand-file-name "~"))))
+    (pop-to-buffer buffer)))
+
 (defconst glassmacs-remote--local-tools '("ssh" "mosh" "tmux")
   "Optional remote-workflow executables checked on the local machine.")
 

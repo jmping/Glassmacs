@@ -143,9 +143,9 @@ for a distinct untitled buffer."
     (make-frame-command)))
 
 (defun glassmacs-open-preferences ()
-  "Open the Glassmacs Customize group."
+  "Open categorized Glassmacs preferences."
   (interactive)
-  (customize-group 'glassmacs))
+  (glassmacs-preferences))
 
 (defun glassmacs--install-native-preferences-command ()
   "Route Cocoa's native Preferences item to Glassmacs settings."

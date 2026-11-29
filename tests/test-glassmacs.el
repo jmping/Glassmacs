@@ -3738,9 +3738,9 @@ example) can run first and delay the sentinel."
       (let ((rows (glassmacs-diagnostics-r-session-rows)))
         (should (equal (mapcar #'car rows) '("R-1" "R-2")))
         (should (equal (append (cadar rows) nil)
-                       '("R-1" "running" "paused" "1" "1")))
+                       '("R-1" "running" "paused" "1" "1" "")))
         (should (equal (append (cadadr rows) nil)
-                       '("R-2" "idle" "active" "1" "0")))
+                       '("R-2" "idle" "active" "1" "0" "")))
         (should-not (string-match-p "private\\|sensitive" (prin1-to-string rows)))))))
 
 (ert-deftest glassmacs-diagnostics-r-health-queue-navigation ()
@@ -3760,6 +3760,28 @@ example) can run first and delay the sentinel."
         (goto-char (point-min))
         (glassmacs-diagnostics-r-session-open-queue)
         (should (eq selected session))))))
+
+(ert-deftest glassmacs-r-manager-links-exact-selected-session-to-origin ()
+  (let* ((source (generate-new-buffer " *R manager source*"))
+         (session (glassmacs-session--make :id "R-manager-test"))
+         linked)
+    (unwind-protect
+        (cl-letf (((symbol-function 'glassmacs-sessions-live) (lambda () (list session)))
+                  ((symbol-function 'glassmacs-sessions-find)
+                   (lambda (id) (and (equal id "R-manager-test") session)))
+                  ((symbol-function 'glassmacs-r-select-session)
+                   (lambda (id) (setq linked (list (current-buffer) id)))))
+          (with-current-buffer source (setq buffer-file-name "/tmp/source.R"))
+          (with-temp-buffer
+            (glassmacs-diagnostics-r-sessions-mode)
+            (setq glassmacs-diagnostics-r-session-source source)
+            (glassmacs-diagnostics-r-session-refresh)
+            (goto-char (point-min))
+            (glassmacs-diagnostics-r-session-link-source)
+            (should (equal linked (list source "R-manager-test")))
+            (kill-buffer source)
+            (should-error (glassmacs-diagnostics-r-session-link-source) :type 'user-error)))
+      (when (buffer-live-p source) (kill-buffer source)))))
 
 
 (ert-deftest glassmacs-preferences-group-frame-requires-exact-identity ()

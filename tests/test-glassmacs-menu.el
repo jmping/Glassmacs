@@ -118,5 +118,49 @@
                            :keys))
                  (key-description expected)))))))
 
+(ert-deftest glassmacs-workflows-menu-preserves-upstream-menus ()
+  (let ((file-menu (lookup-key global-map [menu-bar file]))
+        (tools-menu (lookup-key global-map [menu-bar tools])))
+    (glassmacs-menu-install-workflows)
+    (should (eq file-menu (lookup-key global-map [menu-bar file])))
+    (should (eq tools-menu (lookup-key global-map [menu-bar tools])))
+    (should (eq (lookup-key glassmacs-workflows-menu [connections saved])
+                'glassmacs-remote-connections))
+    (should (eq (lookup-key glassmacs-workflows-menu [sessions])
+                'glassmacs-diagnostics-r-sessions))
+    (should-not (glassmacs-diagnostics-menu-problems))))
+
+(ert-deftest glassmacs-preferences-display-does-not-connect ()
+  (cl-letf (((symbol-function 'pop-to-buffer) #'ignore)
+            ((symbol-function 'find-file) (lambda (&rest _) (error "Unexpected file access")))
+            ((symbol-function 'shell) (lambda (&rest _) (error "Unexpected shell"))))
+    (unwind-protect
+        (progn
+          (glassmacs-preferences)
+          (with-current-buffer "*Glassmacs Preferences*"
+            (should (derived-mode-p 'special-mode))
+            (should (search-forward "Advanced: all Emacs Customize" nil t))))
+      (when (get-buffer "*Glassmacs Preferences*")
+        (kill-buffer "*Glassmacs Preferences*")))))
+
+(ert-deftest glassmacs-preferences-category-buttons-open-their-own-groups ()
+  (let (opened)
+    (cl-letf (((symbol-function 'pop-to-buffer) #'ignore)
+              ((symbol-function 'glassmacs-open-preferences-group)
+               (lambda (group) (push group opened))))
+      (unwind-protect
+          (progn
+            (glassmacs-preferences)
+            (with-current-buffer "*Glassmacs Preferences*"
+              (dolist (category glassmacs-preferences--categories)
+                (should (get (cadr category) 'custom-group))
+                (goto-char (point-min))
+                (search-forward (car category))
+                (button-activate (button-at (1- (point))))))
+            (should (equal (nreverse opened)
+                           (mapcar #'cadr glassmacs-preferences--categories))))
+        (when (get-buffer "*Glassmacs Preferences*")
+          (kill-buffer "*Glassmacs Preferences*"))))))
+
 (provide 'test-glassmacs-menu)
 ;;; test-glassmacs-menu.el ends here

@@ -374,6 +374,9 @@ as a local Shiny app instead, since it cannot be rendered to a file."
 
 (defvar glassmacs-document-menu
   (let ((menu (make-sparse-keymap "R Document")))
+    (define-key menu [research-preferences]
+      '(menu-item "Research Preferences…" glassmacs-preferences
+                  :help "Configure experimental local jobs and remembered outputs"))
     (define-key menu [shiny-preview]
       '(menu-item "Open Shiny Preview" glassmacs-shiny-open-preview
                   :enable (bound-and-true-p glassmacs-shiny-url)))
