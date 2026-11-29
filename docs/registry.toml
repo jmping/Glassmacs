@@ -89,3 +89,9 @@ id = "DOC-CANDIDATE-GUI-34708ADD"
 path = "docs/validation-candidate-34708add-gui-report.md"
 category = "development"
 status = "informational"
+
+[[document]]
+id = "DOC-VALIDATION-2026-11-26"
+path = "docs/validation-candidate-2026-11-26.md"
+category = "development"
+status = "informational"

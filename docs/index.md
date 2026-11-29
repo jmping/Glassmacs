@@ -4,7 +4,7 @@
 > **Status:** Canonical documentation governance  
 > **Owner:** Glassmacs maintainers  
 > **Effective date:** 2026-10-19  
-> **Last reviewed:** 2026-10-29
+> **Last reviewed:** 2026-11-26
 > **Coverage:** Documentation authority, status, ownership and navigation  
 > **Supersedes:** None
 
@@ -31,6 +31,7 @@ This is the **canonical index** for maintained project documentation. The short 
 | [Acceptance matrix](acceptance-matrix.md) | DOC-ACCEPT | Canonical for acceptance status (generated from `acceptance/matrix.toml`) | Every acceptance risk, its evidence and tests, and its implemented / automated / packaged-app / clean-machine status | Feature specifications, delivery schedule |
 | [Research-document integration acceptance](research-document-integration-acceptance.md) | DOC-RESEARCH-ACCEPT | Informational / candidate-specific protocol | Real concurrent-render tests, native macOS and trusted SSH verification with explicit NOT RUN states | Verified release/GUI pass claims without dated evidence |
 | [Physical Mac candidate 34708add](validation-candidate-34708add-gui-report.md) | DOC-CANDIDATE-GUI-34708ADD | Informational / dated operator report | Exact revision, 14/17 automated GUI outcomes, repeat results and release-blocking NOT RUN requirements | Human acceptance, artifact verification and release approval |
+| [November 2026 private validation candidate handoff](validation-candidate-2026-11-26.md) | DOC-VALIDATION-2026-11-26 | Informational / historical frozen handoff | Exact source SHA, scope cut, architectures, CI, build/test procedure and evidence handback | Authority for later integrations, public release, GUI PASS or `main` merge |
 | [macOS manual acceptance checklist](macos-acceptance-checklist.md) | DOC-MAC-CHECKLIST | Canonical procedure (generated from `acceptance/matrix.toml`) | Manual (Layer D) checks on a physical or clean Mac and how to record them | Automated checks, which the matrix lists |
 | [Documentation change register](documentation-changelog.md) | DOC-CHANGELOG | Canonical historical register | Changes to document scope, authority, status, ownership, splits, mergers and supersession | Complete code change history |
 | [Documentation governance](documentation-governance.md) | DOC-GOV | Canonical policy | Metadata requirements, precedence, lifecycle, review and update procedure | Individual feature specifications |
