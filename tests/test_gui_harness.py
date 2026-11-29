@@ -194,6 +194,30 @@ class GUIHarnessTests(unittest.TestCase):
         harness.native_quit_ax_action.assert_called_once_with(11, "close")
         self.assertIsNone(harness._verified_quit_helper_pid)
 
+    def test_packaged_r_smoke_is_a_separate_physical_mac_gate(self):
+        entries = [entry for entry in NAMESPACE["SCENARIOS"]
+                   if entry["name"] == "packaged-live-ess-r-console"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["checks"], ["R-001"])
+        self.assertTrue(entries[0]["macos_only"])
+
+    def test_packaged_r_smoke_does_not_pass_without_real_dependencies(self):
+        scenario = next(entry["function"] for entry in NAMESPACE["SCENARIOS"]
+                        if entry["name"] == "packaged-live-ess-r-console")
+        harness = self.fake_harness()
+        instance = mock.Mock()
+        instance.emacs.eval.return_value = {"r": False, "ess": False}
+        harness.document = lambda *_: Path("/tmp/only-a-test.R")
+        harness.new_home = lambda _name: Path("/tmp/only-a-test-home")
+        harness.launch = lambda *_args, **_kw: instance
+        ctx = Context()
+        ctx.harness = harness
+        ctx.ready = lambda _instance: None
+        with self.assertRaises(NAMESPACE["NotRun"]):
+            scenario(ctx)
+        instance.emacs.eval.assert_called_once()
+        instance.kill_quietly.assert_not_called()
+
     def test_gui_run_lock_refuses_concurrent_scenario_processes(self):
         acquire = NAMESPACE["acquire_gui_run_lock"]
         with tempfile.TemporaryDirectory() as directory:
