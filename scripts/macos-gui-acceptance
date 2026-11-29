@@ -1907,14 +1907,16 @@ def package_offer_declined(ctx):
         "glassmacs-offer-package-installation t) "
         "(advice-add 'glassmacs-missing-optional-packages :override "
         "(lambda () '(markdown-mode))))")
-    # Queue the No event immediately before requesting the deferred
-    # prompt. This is deliberately a test-only Emacs input injection.
-    emacs.eval('(glassmacs-acceptance-type "n")')
+    # The offer is scheduled on idle; wait for the *real* prompt before
+    # sending an input event so it cannot accidentally reach a document.
     emacs.eval(
         '(glassmacs-packages-offer-installation "R editing (ESS)")')
-    emacs.wait("glassmacs-packages--offered",
-               "one-time package offer to be scheduled", timeout=20)
-    time.sleep(1.5)
+    emacs.wait(
+        '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
+        "the optional package installation offer", timeout=30)
+    emacs.eval('(glassmacs-acceptance-type "n")')
+    emacs.wait("(not (active-minibuffer-window))",
+               "the declined optional package question to close", timeout=20)
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
                "Declining the offer started an installation")
     elpa = home / "elpa"
