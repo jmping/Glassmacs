@@ -1483,6 +1483,63 @@ def research_document_concurrent_real_render(ctx):
     instance.quit()
 
 
+@scenario("packaged-live-ess-r-console", ["R-001"], macos_only=True)
+def packaged_live_ess_r_console(ctx):
+    """Start real ESS/R inside the packaged Cocoa app and evaluate a queue item.
+
+    This verifies the bundled ESS loader, discovery of a local R executable,
+    a registered live console, one queued source expression, and its output.
+    No fake R process or mocked ESS is used. Real Quartz graphics, multiple
+    independent consoles, human focus tests, and Intel remain separate gates.
+    """
+    harness = ctx.harness
+    source = harness.document("live-ess-smoke.R", "answer <- 6 * 7\n")
+    instance = harness.launch(harness.new_home("real-ess-r"), files=[source])
+    ctx.ready(instance)
+    emacs = instance.emacs
+    availability = emacs.eval(
+        '(list :r (executable-find "R") :ess (locate-library "ess-site"))')
+    ctx.note(f"Packaged R/ESS discovery: {availability!r}")
+    if not availability["r"] or not availability["ess"]:
+        raise NotRun(
+            "Live packaged ESS/R requires a discoverable R executable and ESS "
+            f"in the app's launch environment; found {availability!r}")
+    emacs.wait(f"(find-buffer-visiting {el(source)})",
+               "R source file to be visited", timeout=30)
+    emacs.eval(
+        "(glassmacs-acceptance-run-later "
+        "(lambda () (with-current-buffer "
+        f"(find-buffer-visiting {el(source)}) "
+        "(glassmacs-r-start-session))))")
+    emacs.wait("(= (length (glassmacs-sessions-live)) 1)",
+               "an independently registered live ESS/R console", timeout=90)
+    session = "(car (glassmacs-sessions-live))"
+    state = emacs.eval(
+        f"(let ((session {session})) "
+        "(list :id (glassmacs-session-id session) "
+        ":alive (process-live-p (glassmacs-session-process session)) "
+        ":buffer (buffer-name (glassmacs-session-buffer session))))")
+    ctx.note(f"Real ESS/R console: {state!r}")
+    ctx.expect(state["alive"], f"R console process was not alive: {state}")
+    # An evaluated expression contains no literal "SMOKE_42" token; that
+    # token can only be produced by R evaluating 6*7, not by echoed input.
+    expression = 'cat(paste0("GLASSMACS_R_ESS_SMOKE_", 6*7, "\\n"))'
+    entry_id = emacs.eval(
+        f"(glassmacs-entry-id (glassmacs-queue-submit {el(expression)} {session}))")
+    ctx.note(f"Submitted real R execution queue entry: {entry_id}")
+    emacs.wait(
+        f"(with-current-buffer (glassmacs-session-buffer {session}) "
+        '(save-excursion (goto-char (point-min)) '
+        '(search-forward "GLASSMACS_R_ESS_SMOKE_42" nil t)))',
+        "R to produce the expected evaluated output", timeout=45)
+    ctx.expect(len(emacs.eval("(glassmacs-sessions-live)")) == 1,
+               "The R session disappeared after evaluation")
+    ctx.expect(harness.app_processes() == [instance.pid],
+               "Starting R launched an extra Glassmacs app")
+    ctx.method("real bundled ESS + live R console + evaluated R expression")
+    instance.kill_quietly()
+
+
 @scenario("command-w-never-loses-changes", ["CLOSE-001", "TEXT-001"])
 def command_w_never_loses_changes(ctx):
     """Command-W on a modified document asks Save / Don't Save / Cancel;
