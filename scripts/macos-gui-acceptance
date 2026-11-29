@@ -1301,7 +1301,7 @@ def user_emacs_init_is_not_loaded(ctx):
     for path in (directory / "early-init.el", directory / "init.el",
                  xdg_emacs / "early-init.el", xdg_emacs / "init.el"):
         path.write_text(
-            f"(write-region {el(path.name)} nil {el(marker)} t)\\n",
+            f"(write-region {el(path.name)} nil {el(marker)} t)\n",
             encoding="utf-8")
     instance = harness.launch(home, env={
         "HOME": str(isolated_home), "XDG_CONFIG_HOME": str(xdg_config)})
