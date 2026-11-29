@@ -62,7 +62,7 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 | [MIX-001](#mix-001) | Mixed documents: modes, shared R target, chunks, literal typing, spelling | P1 | `glassmacs:mixed-documents` | A | yes | yes | NOT RUN | NOT RUN |
 | [MIX-GUI-001](#mix-gui-001) | Mixed documents in the app: document menu and Command shortcuts | P1 | `glassmacs:mixed-documents` | C D | yes | partial | ci | NOT RUN |
 | [MIX-002](#mix-002) | Rendering and Shiny previews open their output | P1 | `glassmacs:mixed-documents` | A D | yes | partial | NOT RUN | NOT RUN |
-| [R-001](#r-001) | ESS, R and Quarto run from the app | P1 | `glassmacs:issue-34-other-risks` | A D | yes | partial | NOT RUN | NOT RUN |
+| [R-001](#r-001) | ESS, R and Quarto run from the app | P1 | `glassmacs:issue-34-other-risks` | A C D | yes | partial | NOT RUN | NOT RUN |
 | [RCONSOLE-001](#rconsole-001) | ESS consoles preserve configured frame and tab placement | P0 | `glassmacs:release-candidate-2885efd` | A D | yes | partial | NOT RUN | NOT RUN |
 | [RQUEUE-001](#rqueue-001) | R session state, queue controls and lifecycle dialogs are visible and agree | P0 | `glassmacs:pr98-usage-notes` | A D | yes | partial | NOT RUN | NOT RUN |
 | [SYNC-001](#sync-001) | Skim SyncTeX forward and inverse search | P2 | `glassmacs:issue-34-other-risks` | A D | yes | partial | NOT RUN | NOT RUN |
@@ -456,9 +456,9 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 **ESS, R and Quarto run from the app** (P1). Subprocesses need the imported PATH and the R installation's Quartz device.
 
 - Evidence: `glassmacs:issue-34-other-risks`
-- Layers: A (batch), D (manual)
-- Tests: `ert:glassmacs-ess-starts-r-and-evaluates-when-available`, `ert:glassmacs-chunks-run-in-a-real-r-session`
-- Not fully automated because: R is not installed on the macOS runner; ESS/R runs in the Linux integration job.
+- Layers: A (batch), C (GUI on local Mac), D (manual)
+- Tests: `ert:glassmacs-ess-starts-r-and-evaluates-when-available`, `ert:glassmacs-chunks-run-in-a-real-r-session`, `gui:packaged-live-ess-r-console`
+- Not fully automated because: Linux CI runs real ESS/R; packaged macOS has a dedicated GUI smoke scenario that remains NOT RUN until executed on a physical Mac with R installed. Quartz/Intel/multi-console remain manual gates.
 - Manual: see [checklist](macos-acceptance-checklist.md#r-001)
 
 ## RCONSOLE-001
