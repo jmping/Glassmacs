@@ -70,9 +70,9 @@ starts even if ESS is already loaded; running sessions are unchanged.
 Clearing it restores ESS's previous setting, normally `R` on PATH, without
 overwriting an independent ESS change. No platform-specific R path is assumed.
 SSH-hosted ESS sessions instead use `glassmacs-remote-r-executable`, defaulting
-to `R` on the remote PATH; customize it separately if the remote host needs a
-specific command or path. ESS provides completion, help, syntax highlighting,
-and project-aware session behavior.
+to `R` on the remote PATH; customize it in Preferences → Remote connections
+and R if the remote host needs a specific command or path. ESS provides
+completion, help, syntax highlighting, and project-aware session behavior.
 
 ### R console window placement
 

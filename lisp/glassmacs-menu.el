@@ -29,6 +29,7 @@
     ("R controls" glassmacs-r-controls)
     ("R queues" glassmacs-r-queue)
     ("R graphics devices" glassmacs-r-graphics)
+    ("Remote connections and R" glassmacs-remote)
     ("LaTeX and PDF" glassmacs-latex)
     ("Local Shiny" glassmacs-shiny)
     ("Spelling" glassmacs-spelling)

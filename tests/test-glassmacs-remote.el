@@ -379,6 +379,40 @@
                       :type 'user-error)
         (should-not glassmacs-r-cross-location-approval)))))
 
+(ert-deftest glassmacs-remote-r-manager-link-requires-cross-host-approval ()
+  "Linking via the manager preserves exact identity and does not approve routing."
+  (require 'glassmacs-diagnostics)
+  (let* ((source (generate-new-buffer " *remote-manager-source*"))
+         (session (glassmacs-session--make
+                   :id "R-remote-manager" :directory "/ssh:host-b:/work"))
+         (glassmacs-sessions--list (list session)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'glassmacs-sessions-refresh) (lambda () (list session)))
+                  ((symbol-function 'glassmacs-sessions-live) (lambda () (list session)))
+                  ((symbol-function 'glassmacs-sessions--process-live-p) (lambda (_) t))
+                  ((symbol-function 'glassmacs-sessions--process-busy-p) (lambda (_) nil))
+                  ((symbol-function 'yes-or-no-p) (lambda (_) t))
+                  ((symbol-function 'tramp-maybe-open-connection)
+                   (lambda (&rest _) (ert-fail "Manager attempted an SSH connection"))))
+          (with-current-buffer source
+            (setq buffer-file-name "/ssh:host-a:/work/source.R"))
+          (with-temp-buffer
+            (glassmacs-diagnostics-r-sessions-mode)
+            (setq glassmacs-diagnostics-r-session-source source)
+            (glassmacs-diagnostics-r-session-refresh)
+            (goto-char (text-property-not-all (point-min) (point-max)
+                                             'tabulated-list-id nil))
+            (glassmacs-diagnostics-r-session-link-source))
+          (with-current-buffer source
+            (should (equal glassmacs-r-target-session "R-remote-manager"))
+            (should-not glassmacs-r-cross-location-approval)
+            (should-error (glassmacs-r-resolve-source-target) :type 'user-error)
+            (glassmacs-r-approve-cross-location-target)
+            (should (eq (glassmacs-r-resolve-source-target) session))))
+      (when (buffer-live-p source)
+        (with-current-buffer source (setq buffer-file-name nil))
+        (kill-buffer source)))))
+
 
 (ert-deftest glassmacs-remote-r-modeline-identifies-remote-target ()
   "Linked remote R sessions advertise their location without paths."

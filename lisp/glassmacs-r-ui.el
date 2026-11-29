@@ -314,7 +314,7 @@ comint's Break, Stop and Kill without modifying comint's shared map.")
       '(menu-item "R Artifact History…" glassmacs-r-artifacts-list-history
                   :help "List previews and their associated R session identities"))
     (define-key menu [new-console]
-      '(menu-item "New R Console" glassmacs-r-new-console))
+      '(menu-item "New R Console (Link R Source)" glassmacs-r-new-console))
     (define-key menu [remote-console]
       '(menu-item "New Remote R Console…" glassmacs-r-start-remote-session
                   :help "Start an independent ESS R session over SSH"))
