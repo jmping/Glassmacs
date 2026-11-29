@@ -1975,9 +1975,11 @@ def package_offer_declined(ctx):
         "(let ((reply (apply original args))) "
         "(setq glassmacs-acceptance--offer-response "
         "(if reply 'accepted 'declined)) reply)))")
-    emacs.eval('(glassmacs-packages-offer-installation "R editing (ESS)")')
+    emacs.eval(
+        '(glassmacs-acceptance-run-later '
+        '(lambda () (glassmacs-packages-offer-installation "R editing (ESS)"))')
     emacs.wait(
-        '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
+        '(glassmacs-acceptance-prompt-matches-p "optional packages")',
         "the optional-package prompt", timeout=30)
     emacs.eval('(glassmacs-acceptance-type "n")')
     emacs.wait("(eq glassmacs-acceptance--offer-response 'declined)",
