@@ -1965,16 +1965,23 @@ def package_offer_declined(ctx):
         "glassmacs-offer-package-installation t) "
         "(advice-add 'glassmacs-missing-optional-packages :override "
         "(lambda () '(markdown-mode))))")
+    # Capture the *return value* of the actual y-or-n-p call. Emacs may
+    # retain a completed echo-area question as current-message, so the
+    # message disappearing is not a valid completion postcondition.
+    emacs.eval("(setq glassmacs-acceptance--offer-response 'pending)")
+    emacs.eval(
+        "(advice-add 'y-or-n-p :around "
+        "(lambda (original &rest args) "
+        "(let ((reply (apply original args))) "
+        "(setq glassmacs-acceptance--offer-response "
+        "(if reply 'accepted 'declined)) reply)))")
     emacs.eval('(glassmacs-packages-offer-installation "R editing (ESS)")')
     emacs.wait(
         '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
         "the optional-package prompt", timeout=30)
     emacs.eval('(glassmacs-acceptance-type "n")')
-    # y-or-n-p may show in the echo area without an active minibuffer.
-    # Assert the actual prompt disappears, not just minibuffer inactivity.
-    emacs.wait(
-        '(not (glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages"))',
-        "the declined package prompt to disappear", timeout=20)
+    emacs.wait("(eq glassmacs-acceptance--offer-response 'declined)",
+               "the real package offer to return No", timeout=20)
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
                "Optional package offer was not recorded")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
