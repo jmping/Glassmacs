@@ -1912,7 +1912,7 @@ def package_offer_declined(ctx):
     emacs.eval(
         '(glassmacs-packages-offer-installation "R editing (ESS)")')
     emacs.wait(
-        '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.s optional packages")',
+        '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
         "the optional package offer", timeout=30)
     emacs.eval('(glassmacs-acceptance-type "n")')
     emacs.wait("(not (active-minibuffer-window))",
