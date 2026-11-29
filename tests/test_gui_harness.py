@@ -30,6 +30,10 @@ class Context:
     def note(self, description):
         self.notes.append(description)
 
+    def expect(self, condition, message):
+        if not condition:
+            raise AssertionError(message)
+
 
 class GUIHarnessTests(unittest.TestCase):
     @staticmethod
