@@ -1970,8 +1970,11 @@ def package_offer_declined(ctx):
         '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages")',
         "the optional-package prompt", timeout=30)
     emacs.eval('(glassmacs-acceptance-type "n")')
-    emacs.wait("(not (active-minibuffer-window))",
-               "the declined package prompt to close", timeout=20)
+    # y-or-n-p may show in the echo area without an active minibuffer.
+    # Assert the actual prompt disappears, not just minibuffer inactivity.
+    emacs.wait(
+        '(not (glassmacs-acceptance-prompt-matches-p "Install Glassmacs.*optional packages"))',
+        "the declined package prompt to disappear", timeout=20)
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
                "Optional package offer was not recorded")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
