@@ -4,13 +4,20 @@
 > **Status:** Informational acceptance protocol (draft PR #123)  
 > **Owner:** Glassmacs maintainers  
 > **Effective date:** 2026-11-24  
-> **Last reviewed:** 2026-11-24  
+> **Last reviewed:** 2026-11-29  
 > **Coverage:** Real research-document CI and packaged macOS/SSH acceptance procedures  
 > **Supersedes:** None
 
 > **Scope:** The opt-in research-document campaign in draft PR #112, coordinated with [issue #122](https://github.com/jmping/Glassmacs/issues/122).  
 > **Evidence rule:** Linux ERT, macOS packaged-app static validation, and physical macOS GUI observations are **different gates**. Passing one never certifies another.  
-> **Status:** Native GUI and trusted-SSH acceptance remain **NOT RUN** until evidenced for the exact candidate.
+> **Status:** For candidate `34708add`, the operator reports 14/17 automated physical-Mac GUI scenarios passing, with three NOT RUN. This is **not** complete human acceptance and does not certify research rendering, live packaged ESS/R, Intel, signed distribution or trusted SSH. See [candidate validation record](validation-candidate-34708add-gui-report.md); the underlying local report is not yet archived in GitHub. Trusted SSH remains NOT RUN.
+
+
+## Current physical-Mac GUI baseline and remaining dependency gates
+
+The operator reports that exact source `34708add05b542c55e65069421d6912ae9489fef` passed 14 physical-Mac automated GUI scenarios, with four previously failing scenarios passing 5/5 repetitions and keyboard-profile persistence confirmed on relaunch. Three scenarios remained NOT RUN: isolated ordinary Emacs init, two real concurrent R Markdown renders, and the optional-package installation offer. The signed/Intel/live R/ESS/human requirements are still open. Full evidence custody and status limits are documented in the [candidate record](validation-candidate-34708add-gui-report.md).
+
+The successor development branch introduces an isolated init trap that never changes the operator's `~/.emacs.d`, a simulated missing optional package for exercising refusal without modifying bundled ESS, and a new `packaged-live-ess-r-console` scenario. These changes require fresh exact-head Mac GUI evidence. A simulation is never proof of an actual absent-ESS installation, and a missing Rscript/rmarkdown/Pandoc dependency must remain NOT RUN rather than PASS.
 
 ## Candidate identification
 
