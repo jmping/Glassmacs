@@ -1891,51 +1891,41 @@ def external_file_changes(ctx):
 
 @scenario("package-offer-declined-installs-nothing", ["PKG-001"])
 def package_offer_declined(ctx):
-    """Declining an optional package offer must install nothing.
+    """Declining the one-time offer installs nothing, including with bundled ESS.
 
-    A release bundle includes ESS.  Simulate an absent optional package
-    through the *isolated process's* detection predicate instead of removing
-    or modifying bundled ESS.  This still exercises the real asynchronous
-    prompt, no-download decision, and isolated package installation path.
+    The release app bundles ESS, so a genuinely missing ESS cannot be tested
+    without altering the app. Simulate a missing optional-package predicate
+    inside this one disposable instance; the real question, refusal, and
+    no-download constraints remain exercised. This is NOT an actual missing
+    bundled ESS installation test.
     """
     harness = ctx.harness
-    document = harness.document("offer.R", "x <- 1\\n")
     home = harness.new_home("offer")
     instance = harness.launch(home)
+    ctx.ready(instance)
     emacs = instance.emacs
-    if harness.tty:
-        emacs.wait("(frame-live-p (selected-frame))", "a frame")
-    else:
-        emacs.wait("(> (glassmacs-acceptance-visible-frames) 0)", "a window", timeout=30)
-    # The bundled ESS installation makes the historical "missing ESS"
-    # scenario impossible on a release candidate. Test the offer flow with
-    # an explicit missing-package predicate in this disposable app process;
-    # leave bundle contents and the real user's package directory intact.
     emacs.eval(
         "(progn (setq glassmacs-packages--offered nil "
         "glassmacs-offer-package-installation t) "
         "(advice-add 'glassmacs-missing-optional-packages :override "
         "(lambda () '(markdown-mode))))")
     emacs.eval(
-        "(glassmacs-acceptance-run-later "
-        "(lambda () (glassmacs-packages-offer-installation "
-        "\\"R editing (ESS)\\")))")
+        '(glassmacs-packages-offer-installation "R editing (ESS)")')
     emacs.wait(
-        "(glassmacs-acceptance-prompt-matches-p "
-        "\\"Install Glassmacs's optional packages\\")",
+        '(glassmacs-acceptance-prompt-matches-p "Install Glassmacs.s optional packages")',
         "the optional package offer", timeout=30)
     emacs.eval('(glassmacs-acceptance-type "n")')
     emacs.wait("(not (active-minibuffer-window))",
-               "package installation refusal to complete", timeout=20)
+               "package offer refusal to finish", timeout=20)
     ctx.expect(emacs.eval("glassmacs-packages--offered"),
-               "Offer was not recorded as presented in this session")
+               "The session did not record the package offer")
     ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
-               "Declining still started an installation")
+               "Declining the offer started an installation")
     elpa = home / "elpa"
     installed = [p.name for p in elpa.iterdir()] if elpa.is_dir() else []
     ctx.expect(not [p for p in installed if p not in ("archives", "gnupg")],
-               f"Packages were installed: {installed}")
-    ctx.method("isolated mock-missing package predicate; real user files untouched")
+               f"Unexpected package installation: {installed}")
+    ctx.method("simulated missing package in disposable bundled-ESS process")
     instance.quit()
 
 
