@@ -139,5 +139,103 @@
         (should-error (glassmacs-copy-file-path) :type 'user-error)
         (should-not process-started)))))
 
+
+(ert-deftest glassmacs-native-quick-look-explicit-unchanged-file-only ()
+  "Quick Look must receive only the local saved file, never buffer text."
+  (let ((system-type 'darwin) command)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'executable-find)
+               (lambda (name) (and (equal name "qlmanage") "/usr/bin/qlmanage")))
+              ((symbol-function 'make-process)
+               (lambda (&rest args)
+                 (setq command (plist-get args :command))
+                 'fake)))
+      (let ((file (make-temp-file "glassmacs-ql spaced-" nil ".qmd")))
+        (unwind-protect
+            (with-temp-buffer
+              (setq buffer-file-name file)
+              (glassmacs-quick-look-document)
+              (should (equal command (list "/usr/bin/qlmanage" "-p" file)))
+              (setq command nil)
+              (insert "uncommitted source")
+              (should-error (glassmacs-quick-look-document) :type 'user-error)
+              (should-not command))
+          (delete-file file))))))
+
+(ert-deftest glassmacs-native-quick-look-refuses-tramp-without-probing ()
+  "No Quick Look subprocess or remote file access is allowed for TRAMP."
+  (let ((system-type 'darwin) spawned)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'file-regular-p)
+               (lambda (&rest _) (error "should not stat remote file")))
+              ((symbol-function 'make-process)
+               (lambda (&rest _) (setq spawned t) 'fake)))
+      (with-temp-buffer
+        (setq buffer-file-name "/ssh:nonexistent.invalid:/data/report.pdf")
+        (should-error (glassmacs-quick-look-document) :type 'user-error)
+        (should-not spawned)))))
+
+(ert-deftest glassmacs-native-open-with-requires-existing-app-bundle ()
+  "Only explicitly selected local app bundles pass validation."
+  (let ((app (make-temp-file "glassmacs-app-" t ".app"))
+        (link (make-temp-name (expand-file-name "glassmacs-link-" temporary-file-directory))))
+    (unwind-protect
+        (progn
+          (make-directory (expand-file-name "Contents" app))
+          (with-temp-file (expand-file-name "Contents/Info.plist" app)
+            (insert "<plist></plist>"))
+          (should (equal (glassmacs-native--application-path app) app))
+          (should-error (glassmacs-native--application-path "/ssh:offline:/Applications/App.app")
+                        :type 'user-error)
+          (should-error (glassmacs-native--application-path "/tmp/foo.sh")
+                        :type 'user-error)
+          (make-symbolic-link app link)
+          (should-error (glassmacs-native--application-path link)
+                        :type 'user-error))
+      (when (file-symlink-p link) (delete-file link))
+      (delete-directory app t))))
+
+(ert-deftest glassmacs-native-open-with-passes-explicit-application-argv ()
+  (let ((system-type 'darwin) observed)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'glassmacs-native--run-open)
+               (lambda (&rest arguments) (setq observed arguments))))
+      (let ((file (make-temp-file "glassmacs-external-file-" nil ".R"))
+            (app (make-temp-file "glassmacs-app-choice-" t ".app")))
+        (unwind-protect
+            (progn
+              (make-directory (expand-file-name "Contents" app))
+              (with-temp-file (expand-file-name "Contents/Info.plist" app)
+                (insert "<plist></plist>"))
+              (with-temp-buffer
+                (setq buffer-file-name file)
+                (glassmacs-open-with-application app)
+                (should (equal observed (list "-a" app file)))
+                (setq observed nil)
+                (insert "unsaved")
+                (should-error (glassmacs-open-with-application app) :type 'user-error)
+                (should-not observed)))
+          (delete-file file)
+          (delete-directory app t))))))
+
+(ert-deftest glassmacs-native-open-with-refuses-remote-file-and-app ()
+  (let ((system-type 'darwin) launched)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'file-regular-p)
+               (lambda (&rest _) (error "unwanted remote stat")))
+              ((symbol-function 'glassmacs-native--run-open)
+               (lambda (&rest _) (setq launched t))))
+      (with-temp-buffer
+        (setq buffer-file-name "/ssh:host.invalid:/data/code.R")
+        (should-error (glassmacs-open-with-application "/Applications/Preview.app")
+                      :type 'user-error)
+        (should-not launched)))))
+
+(ert-deftest glassmacs-native-services-do-not-override-upstream-commands ()
+  "Services integration is discovery-only, not new command/key bindings."
+  (should (commandp 'glassmacs-macos-services-help))
+  (should (fboundp 'glassmacs-macos-services-help))
+  (should (not (boundp 'glassmacs-services-rewrite-on-input))))
+
 (provide 'test-glassmacs-native)
 ;;; test-glassmacs-native.el ends here
