@@ -80,7 +80,8 @@ if bundle_plist.get("LSMultipleInstancesProhibited") is not True:
 required = set(os.environ["GLASSMACS_REQUIRED_ARCHITECTURES"].split())
 own = [contents / "MacOS/GlassmacsBootstrap",
        contents / "Helpers/GlassmacsQuitAlert.app/Contents/MacOS/GlassmacsQuitAlert",
-       contents / "Resources/Glassmacs/macos/libglassmacs-lifecycle.dylib"]
+       contents / "Resources/Glassmacs/macos/libglassmacs-lifecycle.dylib",
+       contents / "Resources/Glassmacs/macos/GlassmacsShare"]
 for binary in own + [contents / "MacOS/Emacs"]:
     try:
         architectures = macho_architectures(binary)
