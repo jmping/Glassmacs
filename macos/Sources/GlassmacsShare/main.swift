@@ -55,6 +55,7 @@ final class ShareApplication: NSObject, NSApplicationDelegate {
             defer: false
         )
         host.title = "Glassmacs Share"
+        host.isReleasedWhenClosed = false
         host.center()
         let button = NSButton(title: "Share…", target: self, action: #selector(openPicker(_:)))
         button.frame = NSRect(x: 75, y: 24, width: 110, height: 32)
