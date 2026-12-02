@@ -50,6 +50,21 @@ These are planned work packages, not claims of implementation or prerequisites f
 6. **Honest verification:** distinguish unit tests, Linux CI, macOS GUI checks and opt-in remote integration tests. Mark skipped tests and missing dependencies.
 7. **Shared execution infrastructure:** R, LaTeX, Quarto, Sweave and Shiny use common process/session/job/path/artifact facilities, with domain-specific adapters only where needed.
 
+## Next major campaign — native macOS integration without an IDE (decision 2026-12-02)
+
+This campaign adds *platform integration*, not a competing editor or RStudio-like workspace. Preserve upstream-first architecture and keep unrelated app qualification work on draft #112.
+
+| Workstream | Deliverable | Verification gate |
+| --- | --- | --- |
+| M1 — Literal input and spelling | Audit native text substitutions/autocorrection, Flyspell, Cocoa text input, selection, paste and ESS/minibuffer behavior; explicit correction only; prose-only check highlighting optional and off by default | Automated checks plus physical Mac keyboard/IME, typing, paste, undo, R/ESS and mixed-document acceptance |
+| M2 — Share | Native macOS Share action for selected text, and for an **existing saved, unchanged local file**; user-invoked only; no silent staging/upload/save; clear unavailable/remote/dirty handling; optional system share sheet bridge | Emacs tests of scope/refusals and Swift/Cocoa tests; physical Finder/Share UI checks; document-content and privacy checks |
+| M3 — Services and Finder | System Services where supported, Finder reveal/open, document associations, recent files, Dock reopen, drag/drop and open-with | Physical Mac GUI tests; no duplicate frames or unrelated-profile changes |
+| M4 — Native printing/export | Review existing lpr-backed Print versus real macOS print UI; use upstream APIs and narrow adapters, with explicit choice of range/file and no silent conversion | Actual printer/PDF dialog acceptance, local/remote/modified buffer refusal tests |
+| M5 — Clipboard and accessibility | Plain-text paste fidelity, rich formatted copy only when explicitly requested, OS accessibility/keyboard focus, appearance and typography | Physical macOS accessibility, multi-window, shortcuts, VoiceOver/selection smoke |
+| M6 — Application polish | Menu capability/enablement semantics, safe preference persistence, native dialogs, open/reopen, Services availability and standard Emacs compatibility | Exact-head CI, packaged Cocoa tests and clean-profile verification |
+
+Start with M1 + M2, followed by M3. Iterate in small stacked draft PRs **on #112's integration branch**, not on main, while Copilot separately qualifies the frozen candidate. Preserve native physical acceptance, signing, licensing and release gates. Do not claim menu existence alone establishes a functioning macOS share sheet.
+
 ## Milestone 1 — Initial foundation (merged; prototype)
 
 **Delivered:** modular Emacs Lisp entry point, isolated package storage, hybrid keybinding implementation, dark/light themes, initial ESS/R and document associations, local Shiny commands, ERT tests and documentation.
