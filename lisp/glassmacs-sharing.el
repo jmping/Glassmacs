@@ -74,9 +74,11 @@ shared until the user chooses a destination in the native sheet."
                     :buffer nil :noquery t
                     :command (list helper "--text-stdin")
                     :connection-type 'pipe)))
+      ;; Emacs process output is asynchronous, but the contents are only
+      ;; transmitted to the on-machine picker process after the user acts.
       (process-send-string process text)
       (process-send-eof process)
-      (message "Opened Share for selected text"))))
+      (message "Share sheet requested for selected text"))))
 
 (defun glassmacs-share-document ()
   "Open the macOS Share sheet for the current saved local file.
@@ -88,7 +90,7 @@ silently exported or copied into a temporary location."
     (make-process :name "glassmacs-share-file"
                   :buffer nil :noquery t
                   :command (list helper "--file" file))
-    (message "Opened Share for the saved document")))
+    (message "Share sheet requested for the saved document")))
 
 (provide 'glassmacs-sharing)
 ;;; glassmacs-sharing.el ends here
