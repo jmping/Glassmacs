@@ -78,6 +78,8 @@ for architecture in arm64 x86_64; do
     "$tmp/GlassmacsQuitAlert-$architecture"
   cp "$bin_path/GlassmacsShare" \
     "$tmp/GlassmacsShare-$architecture"
+  cp "$bin_path/GlassmacsPrint" \
+    "$tmp/GlassmacsPrint-$architecture"
 done
 /usr/bin/lipo -create \
   "$tmp/GlassmacsLauncher-arm64" \
@@ -94,6 +96,11 @@ done
   "$tmp/GlassmacsShare-x86_64" \
   -output "$tmp/GlassmacsShare"
 /usr/bin/strip -S -x "$tmp/GlassmacsShare"
+/usr/bin/lipo -create \
+  "$tmp/GlassmacsPrint-arm64" \
+  "$tmp/GlassmacsPrint-x86_64" \
+  -output "$tmp/GlassmacsPrint"
+/usr/bin/strip -S -x "$tmp/GlassmacsPrint"
 ditto --rsrc --extattr --acl "$upstream_app" "$output"
 cp "$tmp/GlassmacsLauncher" \
   "$output/Contents/MacOS/GlassmacsBootstrap"
@@ -107,6 +114,8 @@ glassmacs_resources="$output/Contents/Resources/Glassmacs"
 mkdir -p "$glassmacs_resources/macos"
 cp "$tmp/GlassmacsShare" "$glassmacs_resources/macos/GlassmacsShare"
 chmod 755 "$glassmacs_resources/macos/GlassmacsShare"
+cp "$tmp/GlassmacsPrint" "$glassmacs_resources/macos/GlassmacsPrint"
+chmod 755 "$glassmacs_resources/macos/GlassmacsPrint"
 mkdir -p "$glassmacs_resources/scripts"
 cp "$root/init.el" "$glassmacs_resources/init.el"
 ditto "$root/lisp" "$glassmacs_resources/lisp"
