@@ -233,7 +233,7 @@ Before starting: install the app in /Applications on the Mac under test, and run
 
 **Explicit macOS Share keeps selected text and saved files in scope** (P1). Result: **NOT RUN**
 
-- [ ] From packaged Cocoa Glassmacs, select a small Unicode region, choose Glassmacs > Share > Share Selected Text, and confirm the native picker shows only that selection; cancel without sharing.
+- [ ] From packaged Cocoa Glassmacs, select a small Unicode region, choose File > Share > Share Selected Text, and confirm the native picker shows only that selection; cancel without sharing.
 - [ ] Share an unchanged saved local file and confirm the picker receives the correct file URL.
 - [ ] Try dirty, unsaved, remote, symlink and missing documents: they must refuse without saving, exporting, probing remote hosts or sharing.
 - [ ] Verify a second invocation, dismissal, no selection payload in argv or diagnostics, and correct menu capability/enablement.
