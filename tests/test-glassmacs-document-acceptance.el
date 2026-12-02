@@ -153,6 +153,41 @@ This is not a native macOS HTML-window or focus test."
           (kill-buffer (glassmacs-document-job-log-buffer job))))
       (delete-directory root t))))
 
+(ert-deftest glassmacs-document-acceptance-r-health-does-not-disturb-live-jobs ()
+  "Opening the R manager must not alter a running document job or its source."
+  (let* ((root (make-temp-file "glassmacs-document-health-" t))
+         (source (expand-file-name "report.Rmd" root))
+         (job (glassmacs-document-job-new
+               "health-inspection"
+               (glassmacs-document-context-create source) 'rmarkdown))
+         (process nil)
+         (health-buffer nil))
+    (unwind-protect
+        (progn
+          (setq process (glassmacs-document-local-start
+                         job "sh" '("-c" "sleep 1; printf health-job-done")))
+          (with-temp-buffer
+            (setq buffer-file-name source
+                  default-directory root)
+            (cl-letf (((symbol-function 'glassmacs-menu-display-utility)
+                       (lambda (&rest _) nil)))
+              (glassmacs-diagnostics-r-sessions)
+              (setq health-buffer (get-buffer "*Glassmacs R Health*"))
+              (should (buffer-live-p health-buffer))
+              (should-not (file-remote-p
+                           (buffer-local-value 'default-directory health-buffer)))
+              (should (eq (glassmacs-document-job-status job) 'running))
+              (should (eq process (glassmacs-document-job-process job)))))
+          (glassmacs-document-acceptance--await (list process) 15)
+          (should (eq (glassmacs-document-job-status job) 'succeeded))
+          (with-current-buffer (glassmacs-document-job-log-buffer job)
+            (should (string-match-p "health-job-done" (buffer-string)))))
+      (when (and process (process-live-p process)) (delete-process process))
+      (when (and health-buffer (buffer-live-p health-buffer)) (kill-buffer health-buffer))
+      (when (buffer-live-p (glassmacs-document-job-log-buffer job))
+        (kill-buffer (glassmacs-document-job-log-buffer job)))
+      (delete-directory root t))))
+
 (ert-deftest glassmacs-shiny-preview-requires-loopback-reported-url ()
   "A child log cannot cause browser navigation to a nonlocal URL."
   (dolist (allowed '("http://127.0.0.1:3838/"
