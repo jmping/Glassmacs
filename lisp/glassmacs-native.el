@@ -26,8 +26,8 @@
     (user-error "Visit a local file before using this action"))
   (when (file-remote-p buffer-file-name)
     (user-error "This action does not support remote files"))
-  (unless (file-exists-p buffer-file-name)
-    (user-error "The local file does not exist; save it first"))
+  (unless (file-regular-p buffer-file-name)
+    (user-error "The local file is not an existing regular file; save it first"))
   (expand-file-name buffer-file-name))
 
 (defun glassmacs-native--run-open (&rest arguments)
