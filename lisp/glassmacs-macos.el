@@ -242,6 +242,20 @@ does not provide a native macOS print dialog."
         '(menu-item "Check Spelling While Typing" glassmacs-toggle-spell-checking
                     :button (:toggle . glassmacs-check-spelling-while-typing)
                     :help "Underline misspelled words in prose; never changes text"))
+      (let ((share-menu (make-sparse-keymap "Share")))
+        (define-key share-menu [selection]
+          '(menu-item "Share Selected Text…" glassmacs-share-selection
+                      :enable (and (glassmacs-sharing--available-p) (use-region-p))
+                      :help "Open the macOS Share sheet for selected text only"))
+        (define-key share-menu [document]
+          '(menu-item "Share Saved Document…" glassmacs-share-document
+                      :enable (and (glassmacs-sharing--available-p)
+                                   buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Share an existing saved local file; never save automatically"))
+        (define-key glassmacs-menu [share] share-menu)
+        (glassmacs-menu-install-dynamic-keys share-menu))
       (define-key glassmacs-menu [install-packages]
         '(menu-item "Install R & Document Packages…"
                     glassmacs-install-optional-packages
