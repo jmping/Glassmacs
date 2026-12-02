@@ -2,6 +2,7 @@
 
 (require 'cl-lib)
 (require 'glassmacs-frames)
+(require 'glassmacs-native)
 
 (defvar glassmacs--hidden-final-frame nil
   "The final macOS graphical frame hidden to keep Glassmacs running.")
