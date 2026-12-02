@@ -20,6 +20,7 @@ test -f "$quit_alert/Info.plist"
 test -f "$contents/Resources/Glassmacs/init.el"
 test -f "$contents/Resources/Glassmacs/lisp/glassmacs.el"
 test -x "$contents/Resources/Glassmacs/macos/GlassmacsShare"
+test -x "$contents/Resources/Glassmacs/macos/GlassmacsPrint"
 test -f "$contents/Resources/Glassmacs/scripts/bootstrap"
 test -f "$contents/Resources/Glassmacs/macos/libglassmacs-lifecycle.dylib"
 test -f "$contents/Resources/Glassmacs.icns"
@@ -81,7 +82,8 @@ required = set(os.environ["GLASSMACS_REQUIRED_ARCHITECTURES"].split())
 own = [contents / "MacOS/GlassmacsBootstrap",
        contents / "Helpers/GlassmacsQuitAlert.app/Contents/MacOS/GlassmacsQuitAlert",
        contents / "Resources/Glassmacs/macos/libglassmacs-lifecycle.dylib",
-       contents / "Resources/Glassmacs/macos/GlassmacsShare"]
+       contents / "Resources/Glassmacs/macos/GlassmacsShare",
+       contents / "Resources/Glassmacs/macos/GlassmacsPrint"]
 for binary in own + [contents / "MacOS/Emacs"]:
     try:
         architectures = macho_architectures(binary)
