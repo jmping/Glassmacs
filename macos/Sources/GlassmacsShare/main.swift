@@ -51,7 +51,7 @@ final class ShareApplication: NSObject, NSApplicationDelegate {
 
         let host = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 260, height: 80),
-            styleMask: [.titled],
+            styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
