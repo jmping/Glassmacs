@@ -384,7 +384,7 @@
           (kill-buffer source)))))
 
 (ert-deftest glassmacs-preferences-persistence-does-not-poison-real-r ()
-  "A saved R preference must not remain in the parent Emacs process."
+  "The persisted-preference fixture restores executable selection."
   (let ((initial (default-value 'glassmacs-r-executable)))
     (unwind-protect
         (progn
