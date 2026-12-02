@@ -76,6 +76,8 @@ for architecture in arm64 x86_64; do
     "$tmp/GlassmacsLauncher-$architecture"
   cp "$bin_path/GlassmacsQuitAlert" \
     "$tmp/GlassmacsQuitAlert-$architecture"
+  cp "$bin_path/GlassmacsShare" \
+    "$tmp/GlassmacsShare-$architecture"
 done
 /usr/bin/lipo -create \
   "$tmp/GlassmacsLauncher-arm64" \
@@ -87,6 +89,11 @@ done
   "$tmp/GlassmacsQuitAlert-x86_64" \
   -output "$tmp/GlassmacsQuitAlert"
 /usr/bin/strip -S -x "$tmp/GlassmacsQuitAlert"
+/usr/bin/lipo -create \
+  "$tmp/GlassmacsShare-arm64" \
+  "$tmp/GlassmacsShare-x86_64" \
+  -output "$tmp/GlassmacsShare"
+/usr/bin/strip -S -x "$tmp/GlassmacsShare"
 ditto --rsrc --extattr --acl "$upstream_app" "$output"
 cp "$tmp/GlassmacsLauncher" \
   "$output/Contents/MacOS/GlassmacsBootstrap"
@@ -97,6 +104,9 @@ cp "$tmp/GlassmacsQuitAlert" "$quit_alert/MacOS/GlassmacsQuitAlert"
 chmod 755 "$quit_alert/MacOS/GlassmacsQuitAlert"
 cp "$root/macos/GlassmacsQuitAlert-Info.plist" "$quit_alert/Info.plist"
 glassmacs_resources="$output/Contents/Resources/Glassmacs"
+mkdir -p "$glassmacs_resources/macos"
+cp "$tmp/GlassmacsShare" "$glassmacs_resources/macos/GlassmacsShare"
+chmod 755 "$glassmacs_resources/macos/GlassmacsShare"
 mkdir -p "$glassmacs_resources/scripts"
 cp "$root/init.el" "$glassmacs_resources/init.el"
 ditto "$root/lisp" "$glassmacs_resources/lisp"
