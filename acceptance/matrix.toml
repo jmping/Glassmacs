@@ -780,7 +780,7 @@ automated = "partial"
 packaged_app = "ci"
 clean_machine = "NOT RUN"
 rationale = "The system Share picker requires actual physical GUI acceptance; CI verifies command policy and packaged helper, not user-visible delivery."
-manual = ["From packaged Cocoa Glassmacs, select a small Unicode region, choose Glassmacs > Share > Share Selected Text, and confirm the native picker shows only that selection; cancel without sharing.", "Share an unchanged saved local file and confirm the picker receives the correct file URL.", "Try dirty, unsaved, remote, symlink and missing documents: they must refuse without saving, exporting, probing remote hosts or sharing.", "Verify a second invocation, dismissal, no selection payload in argv or diagnostics, and correct menu capability/enablement."]
+manual = ["From packaged Cocoa Glassmacs, select a small Unicode region, choose File > Share > Share Selected Text, and confirm the native picker shows only that selection; cancel without sharing.", "Share an unchanged saved local file and confirm the picker receives the correct file URL.", "Try dirty, unsaved, remote, symlink and missing documents: they must refuse without saving, exporting, probing remote hosts or sharing.", "Verify a second invocation, dismissal, no selection payload in argv or diagnostics, and correct menu capability/enablement."]
 
 [[check]]
 id = "SPELL-004"
