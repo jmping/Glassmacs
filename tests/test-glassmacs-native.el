@@ -178,7 +178,7 @@
 (ert-deftest glassmacs-native-open-with-requires-existing-app-bundle ()
   "Only explicitly selected local app bundles pass validation."
   (let ((app (make-temp-file "glassmacs-app-" t ".app"))
-        (link (make-temp-name (expand-file-name "glassmacs-link-" temporary-file-directory))))
+        (link (concat (make-temp-name (expand-file-name "glassmacs-link-" temporary-file-directory)) ".app")))
     (unwind-protect
         (progn
           (make-directory (expand-file-name "Contents" app))
@@ -236,6 +236,27 @@
   (should (commandp 'glassmacs-macos-services-help))
   (should (fboundp 'glassmacs-macos-services-help))
   (should (not (boundp 'glassmacs-services-rewrite-on-input))))
+
+
+(ert-deftest glassmacs-native-quick-look-and-open-with-reject-stale-disk-files ()
+  "Changed-on-disk files must not open via external native facilities."
+  (let ((system-type 'darwin) invoked)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'verify-visited-file-modtime)
+               (lambda (&rest _) nil))
+              ((symbol-function 'glassmacs-native--run-open)
+               (lambda (&rest _) (setq invoked t)))
+              ((symbol-function 'make-process)
+               (lambda (&rest _) (setq invoked t))))
+      (let ((file (make-temp-file "glassmacs-stale-" nil ".R")))
+        (unwind-protect
+            (with-temp-buffer
+              (setq buffer-file-name file)
+              (should-error (glassmacs-quick-look-document) :type 'user-error)
+              (should-error (glassmacs-open-with-application "/Applications/Preview.app")
+                            :type 'user-error)
+              (should-not invoked))
+          (delete-file file))))))
 
 (provide 'test-glassmacs-native)
 ;;; test-glassmacs-native.el ends here
