@@ -155,14 +155,8 @@ for a distinct untitled buffer."
 (defun glassmacs-reveal-in-finder ()
   "Reveal the current local file in Finder."
   (interactive)
-  (unless (and buffer-file-name (not (file-remote-p buffer-file-name)))
-    (user-error "Visit a local file before revealing it in Finder"))
-  (unless (file-exists-p buffer-file-name)
-    (user-error "Save this file before revealing it in Finder"))
-  (unless (and (eq system-type 'darwin) (executable-find "open"))
-    (user-error "Finder integration is available only on macOS"))
-  (unless (equal 0 (call-process "open" nil nil nil "-R" (expand-file-name buffer-file-name)))
-    (user-error "Finder could not reveal this file")))
+  (glassmacs-native--require-mac)
+  (glassmacs-native--run-open "-R" (glassmacs-native--local-file)))
 
 (defun glassmacs-select-opening-new-frame ()
   "Open documents in new frames." (interactive)
@@ -296,7 +290,18 @@ does not provide a native macOS print dialog."
                       :enable (and buffer-file-name
                                    (not (file-remote-p buffer-file-name)))))
         (define-key file-menu [glassmacs-print-document]
-          '(menu-item "Print Document…" glassmacs-print-document))
+          '(menu-item "Print Document (Emacs Spooler)…" glassmacs-print-document))
+        (define-key file-menu [glassmacs-print-native]
+          '(menu-item "Print Saved PDF (macOS)…" glassmacs-native-print-saved-file
+                      :enable (glassmacs-native-print-available-p)
+                      :help "Open the system Print/PDF dialog for an existing saved PDF"))
+        (define-key file-menu [glassmacs-open-default]
+          '(menu-item "Open in Default App" glassmacs-open-in-default-app
+                      :enable (and buffer-file-name (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))))
+        (define-key file-menu [glassmacs-copy-path]
+          '(menu-item "Copy File Path" glassmacs-copy-file-path
+                      :enable (and buffer-file-name (not (file-remote-p buffer-file-name)))))
         ;; Recent-file commands belong to one submenu; New Window belongs
         ;; in Window, not alongside document creation in File.
         (define-key recent-menu [open]
@@ -319,13 +324,23 @@ does not provide a native macOS print dialog."
         '(menu-item "Show Open Document…" glassmacs-focus-open-document
                     :help "Focus an existing document window or tab without replacing another document")
         'glassmacs-new-window)
+      (let ((edit-menu (lookup-key global-map [menu-bar edit])))
+        (when (keymapp edit-menu)
+          (define-key edit-menu [glassmacs-copy-plain]
+            '(menu-item "Copy as Plain Text" glassmacs-copy-selection-plain
+                        :enable (use-region-p)))
+          (define-key edit-menu [glassmacs-paste-plain]
+            '(menu-item "Paste as Plain Text" glassmacs-paste-plain))
+          (glassmacs-menu-install-dynamic-keys
+           edit-menu '(glassmacs-copy-plain glassmacs-paste-plain))))
       (glassmacs-menu-install-dynamic-keys glassmacs-menu)
       (glassmacs-menu-install-dynamic-keys recent-menu)
       (glassmacs-menu-install-dynamic-keys
        window-menu '(glassmacs-new-window glassmacs-focus-open-document))
       (when (keymapp file-menu)
         (glassmacs-menu-install-dynamic-keys
-         file-menu '(glassmacs-reveal-in-finder glassmacs-print-document))))))
+         file-menu '(glassmacs-reveal-in-finder glassmacs-print-document
+                     glassmacs-print-native glassmacs-open-default glassmacs-copy-path))))))
 
 (defun glassmacs--install-macos-menus-for-frame (&optional frame)
   "Install macOS menu entries when FRAME is graphical."
