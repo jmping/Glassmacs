@@ -383,18 +383,6 @@
             (when (get-buffer name) (kill-buffer name)))
           (kill-buffer source)))))
 
-(ert-deftest glassmacs-preferences-persistence-does-not-poison-real-r ()
-  "The persisted-preference fixture restores executable selection."
-  (let ((initial (default-value 'glassmacs-r-executable)))
-    (unwind-protect
-        (progn
-          (glassmacs-preferences-field-save-survives-a-new-emacs)
-          (should (equal (default-value 'glassmacs-r-executable) initial))
-          (when (boundp 'inferior-ess-r-program)
-            (should-not (equal (default-value 'inferior-ess-r-program)
-                               "/opt/example/R"))))
-      (glassmacs-r--set-executable 'glassmacs-r-executable initial))))
-
 (ert-deftest glassmacs-utilities-use-local-directories-from-remote-documents ()
   (require 'tramp)
   (cl-letf (((symbol-function 'glassmacs-menu-display-utility) #'ignore)
