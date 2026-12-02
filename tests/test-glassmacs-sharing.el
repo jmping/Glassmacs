@@ -22,6 +22,7 @@
       (unwind-protect
           (progn
             (setq buffer-file-name file)
+            (set-visited-file-modtime)
             (should (equal (glassmacs-sharing--file) file))
             (insert "unsaved work")
             (should-error (glassmacs-sharing--file) :type 'user-error)
