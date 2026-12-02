@@ -8,7 +8,8 @@ let package = Package(
         .library(name: "GlassmacsLauncherCore", targets: ["GlassmacsLauncherCore"]),
         .executable(name: "GlassmacsLauncher", targets: ["GlassmacsLauncher"]),
         .executable(name: "GlassmacsQuitAlert", targets: ["GlassmacsQuitAlert"]),
-        .executable(name: "GlassmacsShare", targets: ["GlassmacsShare"])
+        .executable(name: "GlassmacsShare", targets: ["GlassmacsShare"]),
+        .executable(name: "GlassmacsPrint", targets: ["GlassmacsPrint"])
     ],
     targets: [
         .target(name: "GlassmacsLauncherCore"),
@@ -18,6 +19,7 @@ let package = Package(
         ),
         .executableTarget(name: "GlassmacsQuitAlert"),
         .executableTarget(name: "GlassmacsShare"),
+        .executableTarget(name: "GlassmacsPrint"),
         .testTarget(
             name: "GlassmacsLauncherCoreTests",
             dependencies: ["GlassmacsLauncherCore"]
