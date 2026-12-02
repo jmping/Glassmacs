@@ -63,6 +63,8 @@ This campaign adds *platform integration*, not a competing editor or RStudio-lik
 | M5 — Clipboard and accessibility | Plain-text paste fidelity, rich formatted copy only when explicitly requested, OS accessibility/keyboard focus, appearance and typography | Physical macOS accessibility, multi-window, shortcuts, VoiceOver/selection smoke |
 | M6 — Application polish | Menu capability/enablement semantics, safe preference persistence, native dialogs, open/reopen, Services availability and standard Emacs compatibility | Exact-head CI, packaged Cocoa tests and clean-profile verification |
 
+**Implementation versus acceptance:** Native Share, Finder reveal/Open in Default App, literal clipboard actions and explicit saved-PDF printing are integrated at source level into draft #112. The next M3 slice adds explicit Quick Look and Open With selection, while exposing the *existing upstream Emacs* Services menu rather than registering a second service provider. Physical Cocoa acceptance, Services delivery, VoiceOver, signing, notarization and advertised-platform support remain separate unresolved gates. These source-level integrations do not turn #112 into a beta or make it eligible for publication.
+
 Start with M1 + M2, followed by M3. Iterate in small stacked draft PRs **on #112's integration branch**, not on main, while Copilot separately qualifies the frozen candidate. Preserve native physical acceptance, signing, licensing and release gates. Do not claim menu existence alone establishes a functioning macOS share sheet.
 
 ## Milestone 1 — Initial foundation (merged; prototype)
