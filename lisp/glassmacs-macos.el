@@ -254,7 +254,11 @@ does not provide a native macOS print dialog."
                                    (not (file-remote-p buffer-file-name))
                                    (not (buffer-modified-p)))
                       :help "Share an existing saved local file; never save automatically"))
-        (define-key glassmacs-menu [share] share-menu)
+        ;; File > Share follows the macOS menu convention.  A fallback
+        ;; remains available if an upstream build has no File menu.
+        (if (keymapp file-menu)
+            (define-key file-menu [glassmacs-share] share-menu)
+          (define-key glassmacs-menu [share] share-menu))
         (glassmacs-menu-install-dynamic-keys share-menu))
       (define-key glassmacs-menu [install-packages]
         '(menu-item "Install R & Document Packages…"
