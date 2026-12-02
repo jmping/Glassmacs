@@ -49,6 +49,8 @@ No network action occurs while resolving this preference."
     (user-error "Remote documents cannot be shared as local files"))
   (when (buffer-modified-p)
     (user-error "Save the document explicitly before sharing the file"))
+  (when (file-symlink-p buffer-file-name)
+    (user-error "Share Document requires a direct local regular file, not a symlink"))
   (unless (file-regular-p buffer-file-name)
     (user-error "Share Document requires an existing regular local file"))
   (unless (verify-visited-file-modtime (current-buffer))
