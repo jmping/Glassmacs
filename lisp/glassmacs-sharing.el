@@ -51,8 +51,7 @@ No network action occurs while resolving this preference."
     (user-error "Save the document explicitly before sharing the file"))
   (unless (file-regular-p buffer-file-name)
     (user-error "Share Document requires an existing regular local file"))
-  (unless (or (null (visited-file-modtime))
-              (verify-visited-file-modtime (current-buffer)))
+  (unless (verify-visited-file-modtime (current-buffer))
     (user-error "The saved file changed on disk; reopen or revert before sharing"))
   (expand-file-name buffer-file-name))
 
