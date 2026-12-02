@@ -17,6 +17,7 @@
 (require 'glassmacs-latex)
 (require 'glassmacs-chunks)
 (require 'glassmacs-spelling)
+(require 'glassmacs-sharing)
 (require 'glassmacs-workspace)
 (require 'glassmacs-frames)
 (require 'glassmacs-macos)

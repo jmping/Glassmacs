@@ -10,6 +10,13 @@
 
 > **Verification note (2026-11-06):** This document describes its subject area, not a current PR integration queue. For implementation and acceptance evidence consult the [acceptance matrix](acceptance-matrix.md); native macOS GUI acceptance is local, not a GitHub CI gate. Historical milestones and dated claims below should not be interpreted as current release certification.
 
+
+## Native Share (experimental; pending macOS physical acceptance)
+
+The File menu exposes Share Selected Text and Share Saved Document when the bundled Cocoa Share helper is executable. This helper invokes the system NSSharingServicePicker using the existing selected text or an existing saved local file. Text reaches the helper through stdin, **not** a shell invocation or argv. The document action refuses unsaved, modified, remote/TRAMP, symlink and nonexistent files, and never silently saves or exports them. The helper's picker is a short-lived independent native UI; it does not create a second editing engine or modify Emacs buffers. The user must choose a destination in the system picker before any share is attempted.
+
+These paths require a native Cocoa build and real Share picker acceptance. Linux/ERT verification of the command policy does **not** prove that macOS presents or dismisses the picker correctly. Test failures, cancellation, paths with spaces, Unicode selections, privacy and signing/notarization before enabling this as a public release feature. Outside graphical macOS the commands refuse cleanly.
+
 ## Architecture decision
 
 Glassmacs is assembled as one top-level `Glassmacs.app` using the complete

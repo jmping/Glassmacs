@@ -228,3 +228,20 @@ Before starting: install the app in /Applications on the Mac under test, and run
 
 - [ ] When updating the Emacs pin, confirm the new release contains upstream commit ef448d2ca.
 - [ ] Close and reopen windows repeatedly (Command-W, Dock click, full screen) for a few minutes: Glassmacs never stops responding.
+
+## SHARE-001
+
+**Explicit macOS Share keeps selected text and saved files in scope** (P1). Result: **NOT RUN**
+
+- [ ] From packaged Cocoa Glassmacs, select a small Unicode region, choose File > Share > Share Selected Text, and confirm the native picker shows only that selection; cancel without sharing.
+- [ ] Share an unchanged saved local file and confirm the picker receives the correct file URL.
+- [ ] Try dirty, unsaved, remote, symlink and missing documents: they must refuse without saving, exporting, probing remote hosts or sharing.
+- [ ] Verify a second invocation, dismissal, no selection payload in argv or diagnostics, and correct menu capability/enablement.
+
+## SPELL-004
+
+**Native spelling and text substitutions do not modify commands or source** (P0). Result: **NOT RUN**
+
+- [ ] Type, paste and complete misspelled R commands and symbols, Emacs Lisp, minibuffer commands, shell/ESS input and Quarto/Sweave code; verify exact literal text, including smart quotes and punctuation.
+- [ ] Check that spell suggestions, prose highlighting and contextual spelling never rewrite text without explicit selection, create abbrevs or override completion bindings.
+- [ ] Exercise real macOS spell-check, text replacement, keyboard profiles and undo on a physical Mac.

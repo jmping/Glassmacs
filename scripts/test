@@ -37,6 +37,7 @@ fi
   -l "$root/tests/test-glassmacs-editing.el" \
   -l "$root/tests/test-glassmacs-latex.el" \
   -l "$root/tests/test-glassmacs-spelling.el" \
+  -l "$root/tests/test-glassmacs-sharing.el" \
   -l "$root/tests/test-glassmacs-workspace.el" \
   -l "$root/tests/test-glassmacs-documents.el" \
   -l "$root/tests/test-glassmacs-document-jobs.el" \

@@ -72,6 +72,8 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 | [PERM-001](#perm-001) | No privacy permission prompts at launch | P2 | `glassmacs:issue-34-other-risks` | D | yes | no | NOT RUN | NOT RUN |
 | [UPSTREAM-001](#upstream-001) | NS scroll crash fixed after Emacs 31.1 (bug#81585) | P1 | `glassmacs:emacs-31-1-missing-ns-fixes` | D | no | no | NOT RUN | NOT RUN |
 | [UPSTREAM-002](#upstream-002) | NS freeze from events sent to a closed window, fixed after Emacs 31.1 (bug#72496) | P1 | `glassmacs:emacs-31-1-missing-ns-fixes` | C D | no | partial | ci | NOT RUN |
+| [SHARE-001](#share-001) | Explicit macOS Share keeps selected text and saved files in scope | P1 | `glassmacs:macos-share` | A B D | partial | partial | ci | NOT RUN |
+| [SPELL-004](#spell-004) | Native spelling and text substitutions do not modify commands or source | P0 | `policy:literal-text-entry` | A D | partial | partial | NOT RUN | NOT RUN |
 
 ## DIST-001
 
@@ -542,3 +544,23 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 - Tests: `gui:last-window-close-and-dock-reopen`, `gui:fullscreen-close-and-reopen`
 - Not fully automated because: The GUI scenarios close and reopen windows under deadlines, so a freeze fails them, but the race is not reliably reproducible.
 - Manual: see [checklist](macos-acceptance-checklist.md#upstream-002)
+
+## SHARE-001
+
+**Explicit macOS Share keeps selected text and saved files in scope** (P1). Sharing the wrong selection or file would disclose research contents; a native share service must be explicitly invoked.
+
+- Evidence: `glassmacs:macos-share`
+- Layers: A (batch), B (packaged app, static), D (manual)
+- Tests: `ert:glassmacs-sharing-selection-requires-active-region`, `ert:glassmacs-sharing-file-refuses-unvisited-and-dirty-buffers`, `ert:glassmacs-sharing-file-refuses-remote-and-missing`, `ert:glassmacs-sharing-rejects-unsupported-platform-before-process`, `py:test_validator_shell_entrypoint_runs_with_literal_python_heredoc`
+- Not fully automated because: The system Share picker requires actual physical GUI acceptance; CI verifies command policy and packaged helper, not user-visible delivery.
+- Manual: see [checklist](macos-acceptance-checklist.md#share-001)
+
+## SPELL-004
+
+**Native spelling and text substitutions do not modify commands or source** (P0). Automatic spelling correction or typography transformation can corrupt R, shell, Lisp, paths and markup.
+
+- Evidence: `policy:literal-text-entry`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-opt-in`, `ert:glassmacs-spelling-document-check-accepts-skipped-words-for-session-only`
+- Not fully automated because: Cocoa text input, input methods and system substitution settings cannot be certified by batch tests.
+- Manual: see [checklist](macos-acceptance-checklist.md#spell-004)
