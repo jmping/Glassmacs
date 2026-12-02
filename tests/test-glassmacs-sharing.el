@@ -10,7 +10,7 @@
     (goto-char (point-min))
     (should-error (glassmacs-sharing--selection) :type 'user-error)
     (set-mark (point))
-    (forward-word 1)
+    (search-forward "secret-one")
     (setq mark-active t)
     (let ((transient-mark-mode t))
       (should (equal (glassmacs-sharing--selection) "secret-one")))))
