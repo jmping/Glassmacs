@@ -4,7 +4,7 @@
 > **Status:** Canonical  
 > **Owner:** Glassmacs maintainers  
 > **Effective date:** 2026-10-29  
-> **Last reviewed:** 2026-10-29  
+> **Last reviewed:** 2026-12-02  
 > **Coverage:** Layer D checks that need a person, a physical Mac or a clean machine  
 > **Supersedes:** None
 
@@ -245,3 +245,35 @@ Before starting: install the app in /Applications on the Mac under test, and run
 - [ ] Type, paste and complete misspelled R commands and symbols, Emacs Lisp, minibuffer commands, shell/ESS input and Quarto/Sweave code; verify exact literal text, including smart quotes and punctuation.
 - [ ] Check that spell suggestions, prose highlighting and contextual spelling never rewrite text without explicit selection, create abbrevs or override completion bindings.
 - [ ] Exercise real macOS spell-check, text replacement, keyboard profiles and undo on a physical Mac.
+
+## QL-001
+
+**Saved local documents use macOS Quick Look without changing Emacs** (P1). Result: **NOT RUN**
+
+- [ ] On a physical Mac open a saved PDF and .qmd file from File > Quick Look Saved Document; confirm only the saved on-disk file is previewed, with no changes to the Emacs buffer.
+- [ ] Cancel and reopen Quick Look; focus and window count must recover, including multiple Emacs frames.
+- [ ] Attempt unsaved, dirty, stale-on-disk and TRAMP documents: they must refuse without saving, rendering, launching a viewer or probing a remote host.
+
+## OPENWITH-001
+
+**Open With launches only an explicitly selected local macOS application** (P1). Result: **NOT RUN**
+
+- [ ] Use File > Open With Application to select an installed .app (for example Preview) for a saved local file, and confirm the selected app opens exactly that file.
+- [ ] Cancel the file-selection prompt and confirm no application launches or document changes occur.
+- [ ] Try a dirty file, remote file, stale file, symlink .app and missing application: no unintended executable starts.
+
+## SERVICES-001
+
+**System Services use upstream GNU Emacs without a duplicate provider** (P1). Result: **NOT RUN**
+
+- [ ] Verify the macOS application menu > Services is present and About macOS Services lists available upstream commands without creating a second provider.
+- [ ] Select distinctive Unicode text in R and prose buffers and use one harmless installed system service; confirm the intended selection reaches only the user-selected service.
+- [ ] Inspect Services enablement, keyboard operation, cancellation and undo without automatic sharing or command substitutions; disable a service and verify the menu responds correctly.
+
+## A11Y-NATIVE-001
+
+**VoiceOver and native dialog focus for Share, Finder, Quick Look, Print and Services** (P1). Result: **NOT RUN**
+
+- [ ] With VoiceOver enabled, traverse File/Edit/Glassmacs/application Services menus and verify meaningful item labels, enabled states and keyboard navigation.
+- [ ] Open and cancel Share, Print/PDF, Quick Look and Open With on saved local files; verify focus returns to the source Emacs buffer, text selection and typed source remain unchanged.
+- [ ] Repeat with multiple windows, a non-English keyboard layout, dark mode and system text replacements enabled; confirm there is no accessibility permission prompt at launch.

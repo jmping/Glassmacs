@@ -25,7 +25,7 @@
 # A green batch run never counts as GUI acceptance: packaged_app is "ci"
 # only when a Layer B check or Layer C scenario runs against the app.
 
-reviewed = "2026-10-29"
+reviewed = "2026-12-02"
 
 [[check]]
 id = "DIST-001"
@@ -796,4 +796,63 @@ packaged_app = "NOT RUN"
 clean_machine = "NOT RUN"
 rationale = "Cocoa text input, input methods and system substitution settings cannot be certified by batch tests."
 manual = ["Type, paste and complete misspelled R commands and symbols, Emacs Lisp, minibuffer commands, shell/ESS input and Quarto/Sweave code; verify exact literal text, including smart quotes and punctuation.", "Check that spell suggestions, prose highlighting and contextual spelling never rewrite text without explicit selection, create abbrevs or override completion bindings.", "Exercise real macOS spell-check, text replacement, keyboard profiles and undo on a physical Mac."]
+
+[[check]]
+id = "QL-001"
+title = "Saved local documents use macOS Quick Look without changing Emacs"
+severity = "P1"
+evidence = ["glassmacs:macos-quick-look"]
+exposure = "External previews must not silently save, render, transmit, open remote files or discard buffer edits."
+layers = ["A","D"]
+tests = ["ert:glassmacs-native-quick-look-explicit-unchanged-file-only","ert:glassmacs-native-quick-look-refuses-tramp-without-probing","ert:glassmacs-native-quick-look-and-open-with-reject-stale-disk-files"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Unit tests confirm scope and argv only; actual Quick Look windows, focus, cancellation and document fidelity require physical Cocoa testing."
+manual = ["On a physical Mac open a saved PDF and .qmd file from File > Quick Look Saved Document; confirm only the saved on-disk file is previewed, with no changes to the Emacs buffer.","Cancel and reopen Quick Look; focus and window count must recover, including multiple Emacs frames.","Attempt unsaved, dirty, stale-on-disk and TRAMP documents: they must refuse without saving, rendering, launching a viewer or probing a remote host."]
+
+[[check]]
+id = "OPENWITH-001"
+title = "Open With launches only an explicitly selected local macOS application"
+severity = "P1"
+evidence = ["glassmacs:macos-open-with"]
+exposure = "An application chosen for an external open must receive the intended saved local file and must not be inferred from executable source text."
+layers = ["A","D"]
+tests = ["ert:glassmacs-native-open-with-requires-existing-app-bundle","ert:glassmacs-native-open-with-passes-explicit-application-argv","ert:glassmacs-native-open-with-refuses-remote-file-and-app","ert:glassmacs-native-quick-look-and-open-with-reject-stale-disk-files"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Application selection and LaunchServices activation have not been accepted on an actual Mac."
+manual = ["Use File > Open With Application to select an installed .app (for example Preview) for a saved local file, and confirm the selected app opens exactly that file.","Cancel the file-selection prompt and confirm no application launches or document changes occur.","Try a dirty file, remote file, stale file, symlink .app and missing application: no unintended executable starts."]
+
+[[check]]
+id = "SERVICES-001"
+title = "System Services use upstream GNU Emacs without a duplicate provider"
+severity = "P1"
+evidence = ["glassmacs:macos-services"]
+exposure = "A duplicated services provider could obscure the Cocoa system menu or send unintended selections outside Glassmacs."
+layers = ["A","D"]
+tests = ["ert:glassmacs-native-services-do-not-override-upstream-commands"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Upstream Services integration exists, but menu discovery, selection dispatch and recipients vary by physical Mac and installed services."
+manual = ["Verify the macOS application menu > Services is present and About macOS Services lists available upstream commands without creating a second provider.","Select distinctive Unicode text in R and prose buffers and use one harmless installed system service; confirm the intended selection reaches only the user-selected service.","Inspect Services enablement, keyboard operation, cancellation and undo without automatic sharing or command substitutions; disable a service and verify the menu responds correctly."]
+
+[[check]]
+id = "A11Y-NATIVE-001"
+title = "VoiceOver and native dialog focus for Share, Finder, Quick Look, Print and Services"
+severity = "P1"
+evidence = ["glassmacs:macos-accessibility"]
+exposure = "Native adapters can lose focus or leave dialogs inaccessible even when a batch test passes."
+layers = ["D"]
+tests = []
+implemented = "partial"
+automated = "no"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+manual = ["With VoiceOver enabled, traverse File/Edit/Glassmacs/application Services menus and verify meaningful item labels, enabled states and keyboard navigation.","Open and cancel Share, Print/PDF, Quick Look and Open With on saved local files; verify focus returns to the source Emacs buffer, text selection and typed source remain unchanged.","Repeat with multiple windows, a non-English keyboard layout, dark mode and system text replacements enabled; confirm there is no accessibility permission prompt at launch."]
 

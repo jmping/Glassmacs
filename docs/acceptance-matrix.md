@@ -4,7 +4,7 @@
 > **Status:** Canonical  
 > **Owner:** Glassmacs maintainers  
 > **Effective date:** 2026-10-29  
-> **Last reviewed:** 2026-10-29  
+> **Last reviewed:** 2026-12-02  
 > **Coverage:** Every acceptance risk with its evidence, tests, automation and verification status  
 > **Supersedes:** None
 
@@ -74,6 +74,10 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 | [UPSTREAM-002](#upstream-002) | NS freeze from events sent to a closed window, fixed after Emacs 31.1 (bug#72496) | P1 | `glassmacs:emacs-31-1-missing-ns-fixes` | C D | no | partial | ci | NOT RUN |
 | [SHARE-001](#share-001) | Explicit macOS Share keeps selected text and saved files in scope | P1 | `glassmacs:macos-share` | A B D | partial | partial | ci | NOT RUN |
 | [SPELL-004](#spell-004) | Native spelling and text substitutions do not modify commands or source | P0 | `policy:literal-text-entry` | A D | partial | partial | NOT RUN | NOT RUN |
+| [QL-001](#ql-001) | Saved local documents use macOS Quick Look without changing Emacs | P1 | `glassmacs:macos-quick-look` | A D | partial | partial | NOT RUN | NOT RUN |
+| [OPENWITH-001](#openwith-001) | Open With launches only an explicitly selected local macOS application | P1 | `glassmacs:macos-open-with` | A D | partial | partial | NOT RUN | NOT RUN |
+| [SERVICES-001](#services-001) | System Services use upstream GNU Emacs without a duplicate provider | P1 | `glassmacs:macos-services` | A D | partial | partial | NOT RUN | NOT RUN |
+| [A11Y-NATIVE-001](#a11y-native-001) | VoiceOver and native dialog focus for Share, Finder, Quick Look, Print and Services | P1 | `glassmacs:macos-accessibility` | D | partial | no | NOT RUN | NOT RUN |
 
 ## DIST-001
 
@@ -564,3 +568,41 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 - Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-opt-in`, `ert:glassmacs-spelling-document-check-accepts-skipped-words-for-session-only`
 - Not fully automated because: Cocoa text input, input methods and system substitution settings cannot be certified by batch tests.
 - Manual: see [checklist](macos-acceptance-checklist.md#spell-004)
+
+## QL-001
+
+**Saved local documents use macOS Quick Look without changing Emacs** (P1). External previews must not silently save, render, transmit, open remote files or discard buffer edits.
+
+- Evidence: `glassmacs:macos-quick-look`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-native-quick-look-explicit-unchanged-file-only`, `ert:glassmacs-native-quick-look-refuses-tramp-without-probing`, `ert:glassmacs-native-quick-look-and-open-with-reject-stale-disk-files`
+- Not fully automated because: Unit tests confirm scope and argv only; actual Quick Look windows, focus, cancellation and document fidelity require physical Cocoa testing.
+- Manual: see [checklist](macos-acceptance-checklist.md#ql-001)
+
+## OPENWITH-001
+
+**Open With launches only an explicitly selected local macOS application** (P1). An application chosen for an external open must receive the intended saved local file and must not be inferred from executable source text.
+
+- Evidence: `glassmacs:macos-open-with`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-native-open-with-requires-existing-app-bundle`, `ert:glassmacs-native-open-with-passes-explicit-application-argv`, `ert:glassmacs-native-open-with-refuses-remote-file-and-app`, `ert:glassmacs-native-quick-look-and-open-with-reject-stale-disk-files`
+- Not fully automated because: Application selection and LaunchServices activation have not been accepted on an actual Mac.
+- Manual: see [checklist](macos-acceptance-checklist.md#openwith-001)
+
+## SERVICES-001
+
+**System Services use upstream GNU Emacs without a duplicate provider** (P1). A duplicated services provider could obscure the Cocoa system menu or send unintended selections outside Glassmacs.
+
+- Evidence: `glassmacs:macos-services`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-native-services-do-not-override-upstream-commands`
+- Not fully automated because: Upstream Services integration exists, but menu discovery, selection dispatch and recipients vary by physical Mac and installed services.
+- Manual: see [checklist](macos-acceptance-checklist.md#services-001)
+
+## A11Y-NATIVE-001
+
+**VoiceOver and native dialog focus for Share, Finder, Quick Look, Print and Services** (P1). Native adapters can lose focus or leave dialogs inaccessible even when a batch test passes.
+
+- Evidence: `glassmacs:macos-accessibility`
+- Layers: D (manual)
+- Manual: see [checklist](macos-acceptance-checklist.md#a11y-native-001)
