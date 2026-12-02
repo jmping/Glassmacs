@@ -120,5 +120,24 @@
               (should-not command))
           (delete-file file))))))
 
+
+(ert-deftest glassmacs-native-commands-do-not-probe-tramp-or-spawn ()
+  "Native integration rejects remote document identities before I/O."
+  (let ((system-type 'darwin)
+        process-started)
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'file-regular-p)
+               (lambda (&rest _) (error "remote file stat is prohibited")))
+              ((symbol-function 'make-process)
+               (lambda (&rest _) (setq process-started t)))
+              ((symbol-function 'glassmacs-native--run-open)
+               (lambda (&rest _) (setq process-started t))))
+      (with-temp-buffer
+        (setq buffer-file-name "/ssh:offline.invalid:/work/report.pdf")
+        (should-error (glassmacs-open-in-default-app) :type 'user-error)
+        (should-error (glassmacs-native-print-saved-file) :type 'user-error)
+        (should-error (glassmacs-copy-file-path) :type 'user-error)
+        (should-not process-started)))))
+
 (provide 'test-glassmacs-native)
 ;;; test-glassmacs-native.el ends here
