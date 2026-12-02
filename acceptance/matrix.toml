@@ -766,3 +766,34 @@ packaged_app = "ci"
 clean_machine = "NOT RUN"
 manual = ["When updating the Emacs pin, confirm the new release contains upstream commit ef448d2ca.", "Close and reopen windows repeatedly (Command-W, Dock click, full screen) for a few minutes: Glassmacs never stops responding."]
 rationale = "The GUI scenarios close and reopen windows under deadlines, so a freeze fails them, but the race is not reliably reproducible."
+
+[[check]]
+id = "SHARE-001"
+title = "Explicit macOS Share keeps selected text and saved files in scope"
+severity = "P1"
+evidence = ["glassmacs:macos-share"]
+exposure = "Sharing the wrong selection or file would disclose research contents; a native share service must be explicitly invoked."
+layers = ["A", "B", "D"]
+tests = ["ert:glassmacs-sharing-selection-requires-active-region", "ert:glassmacs-sharing-file-refuses-unvisited-and-dirty-buffers", "ert:glassmacs-sharing-file-refuses-remote-and-missing", "ert:glassmacs-sharing-rejects-unsupported-platform-before-process", "py:test_validator_shell_entrypoint_runs_with_literal_python_heredoc"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "ci"
+clean_machine = "NOT RUN"
+rationale = "The system Share picker requires actual physical GUI acceptance; CI verifies command policy and packaged helper, not user-visible delivery."
+manual = ["From packaged Cocoa Glassmacs, select a small Unicode region, choose Glassmacs > Share > Share Selected Text, and confirm the native picker shows only that selection; cancel without sharing.", "Share an unchanged saved local file and confirm the picker receives the correct file URL.", "Try dirty, unsaved, remote, symlink and missing documents: they must refuse without saving, exporting, probing remote hosts or sharing.", "Verify a second invocation, dismissal, no selection payload in argv or diagnostics, and correct menu capability/enablement."]
+
+[[check]]
+id = "SPELL-004"
+title = "Native spelling and text substitutions do not modify commands or source"
+severity = "P0"
+evidence = ["policy:literal-text-entry"]
+exposure = "Automatic spelling correction or typography transformation can corrupt R, shell, Lisp, paths and markup."
+layers = ["A", "D"]
+tests = ["ert:glassmacs-spelling-never-corrects-on-its-own", "ert:glassmacs-spelling-while-typing-is-prose-only-and-opt-in", "ert:glassmacs-spelling-document-check-accepts-skipped-words-for-session-only"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Cocoa text input, input methods and system substitution settings cannot be certified by batch tests."
+manual = ["Type, paste and complete misspelled R commands and symbols, Emacs Lisp, minibuffer commands, shell/ESS input and Quarto/Sweave code; verify exact literal text, including smart quotes and punctuation.", "Check that spell suggestions, prose highlighting and contextual spelling never rewrite text without explicit selection, create abbrevs or override completion bindings.", "Exercise real macOS spell-check, text replacement, keyboard profiles and undo on a physical Mac."]
+
