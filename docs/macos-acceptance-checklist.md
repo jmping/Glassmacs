@@ -1,5 +1,19 @@
 # macOS manual acceptance checklist
 
+## SHARE-001 — Explicit macOS Share (NEW; NOT RUN)
+
+From a packaged Cocoa Glassmacs app with the bundled native helper, select a proper subset of text containing special characters and invoke Glassmacs → Share → Share Selected Text. Verify that macOS shows an actual system Share picker, the proposed payload is only that selection, and cancelling shares nothing. With no active selection verify that the action is unavailable or refuses without side effects. Verify the Emacs buffer and saved document are unchanged.
+
+For a saved local file, invoke Share Saved Document and verify the picker receives the intended file URL. Check refusal for modified, unsaved, nonregular and remote/TRAMP buffers; do not auto-save, stage, copy, render or upload. Verify no shell argv contains selection text, no share payload appears in diagnostic logs, and no unsolicited network access occurs on menu display. Exercise relaunch, dismissal, and second invocation. Test with a long Unicode selection and a large file, and confirm the picker does not leave an unresponsive process.
+
+This is a local native acceptance gate, not a CI-passed feature claim. A menu command's existence is not proof the Cocoa picker appeared or worked.
+
+## SPELL-004 — Literal command-input safety (NEW; NOT RUN)
+
+Test Cocoa text input and paste in scratch Lisp, M-x, minibuffer commands, shell/comint, ESS R console, R source, Markdown/Quarto code blocks and ordinary prose. Include identifiers such as readRDS, glassmacs-reopen, my_data, data.frame, --vanilla, quoted strings, paths and deliberately misspelled tokens. Check that typing, punctuation, completion, auto-correction, spelling feedback and undo never rewrite command syntax automatically. No smart punctuation or system-wide substitutions are permitted in code/command input. Spelling suggestion selection remains explicit. Prose-only highlighting remains off by default; demonstrate that opting into highlighting leaves text unchanged.
+
+
+
 > **Document ID:** DOC-MAC-CHECKLIST  
 > **Status:** Canonical  
 > **Owner:** Glassmacs maintainers  
