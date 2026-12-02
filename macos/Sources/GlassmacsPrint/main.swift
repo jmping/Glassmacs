@@ -25,7 +25,8 @@ final class PrintApplication: NSObject, NSApplicationDelegate {
               path.hasPrefix("/"),
               FileManager.default.isReadableFile(atPath: path),
               let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              attributes[.type] as? FileAttributeType == .typeRegular,
+              let fileType = attributes[.type] as? FileAttributeType,
+              fileType == .typeRegular,
               url.pathExtension.lowercased() == "pdf",
               let document = PDFDocument(url: url),
               document.pageCount > 0 else {
