@@ -523,6 +523,9 @@ open(binary, "wb").write(data[:32] + text.encode())
             share_helper = resources / "macos/GlassmacsShare"
             share_helper.write_bytes(make_universal_macho(2))
             share_helper.chmod(0o755)
+            print_helper = resources / "macos/GlassmacsPrint"
+            print_helper.write_bytes(make_universal_macho(2))
+            print_helper.chmod(0o755)
             archive = contents / "MacOS/lib-x86_64-11/libgccjit/sdk-libs/libkmod.a"
             archive.parent.mkdir(parents=True)
             archive.write_bytes(make_fat_macho(
@@ -640,7 +643,7 @@ if sys.argv[1] == "-L" and os.environ.get("OTool_BAD_DEP") == "1":
             )
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Mach-O architectures: arm64 x86_64: 5", result.stdout)
+        self.assertIn("Mach-O architectures: arm64 x86_64: 6", result.stdout)
         self.assertEqual(upstream_strings.returncode, 0,
                          upstream_strings.stdout + upstream_strings.stderr)
         self.assertIn("/nix/store/ 1, /opt/homebrew/ 1", upstream_strings.stdout)
