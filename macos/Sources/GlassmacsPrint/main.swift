@@ -52,23 +52,16 @@ final class PrintApplication: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
 
         let info = NSPrintInfo.shared.copy() as! NSPrintInfo
-        info.jobDisposition = .spool
         let print = NSPrintOperation(view: viewer, printInfo: info)
         print.showsPrintPanel = true
         print.showsProgressPanel = true
         operation = print
-        print.runModal(for: host, delegate: self,
-                       didRun: #selector(printFinished(_:success:contextInfo:)),
-                       contextInfo: nil)
+        // The modal print UI includes the ordinary macOS Save as PDF action.
+        // Never print or export without the user's confirmation there.
+        _ = print.run()
+        host.close()
     }
 
-    @objc private func printFinished(_ operation: NSPrintOperation,
-                                     success: Bool,
-                                     contextInfo: UnsafeMutableRawPointer?) {
-        // The system dialog has completed or been cancelled; no extra
-        // handling is needed.  In particular, do not retry cancelled jobs.
-        window?.close()
-    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
