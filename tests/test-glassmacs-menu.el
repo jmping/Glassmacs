@@ -229,6 +229,9 @@
         (kill-buffer "*Glassmacs Preferences*"))
       (when-let ((buffer (get-file-buffer custom-file))) (kill-buffer buffer))
       (dolist (property properties) (put 'glassmacs-r-executable (car property) (cdr property)))
+      ;; A saved Custom variable has a process-wide value as well as metadata.
+      ;; Restore both: subsequent real ESS tests must discover their own R.
+      (glassmacs-r--set-executable 'glassmacs-r-executable nil)
       (delete-directory directory t))))
 
 (ert-deftest glassmacs-preferences-field-save-failure-restores-value-and-custom-state ()
