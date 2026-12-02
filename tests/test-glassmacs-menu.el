@@ -383,7 +383,7 @@
           (kill-buffer source)))))
 
 (ert-deftest glassmacs-preferences-persistence-does-not-poison-real-r ()
-  "The persistent-customization fixture must restore runtime R discovery."
+  "A saved R preference must not remain in the parent Emacs process."
   (let ((initial (default-value 'glassmacs-r-executable))
         (initial-ess (and (boundp 'inferior-ess-r-program)
                           (default-value 'inferior-ess-r-program))))
