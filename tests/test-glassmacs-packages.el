@@ -11,7 +11,14 @@ Inside BODY, `installed' holds the packages installed so far."
   (declare (indent 1))
   `(let ((installed nil)
          (glassmacs-packages--offered nil))
-     (cl-letf (((symbol-function 'package-refresh-contents) #'ignore)
+     ;; An ESS package on the runner's load-path legitimately counts as
+     ;; available.  These archive tests instead exercise installation and
+     ;; failure independently of the ambient ESS distribution.
+     (cl-letf (((symbol-function 'glassmacs-missing-optional-packages)
+                (lambda () (cl-remove-if (lambda (package)
+                                           (memq package installed))
+                                         glassmacs-optional-packages)))
+               ((symbol-function 'package-refresh-contents) #'ignore)
                ((symbol-function 'package-installed-p)
                 (lambda (package &rest _) (memq package installed)))
                ((symbol-function 'package-install)
