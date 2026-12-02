@@ -203,6 +203,7 @@
   (let* ((directory (make-temp-file "glassmacs-pref-form-" t))
          (custom-file (expand-file-name "custom.el" directory))
          (user-init-file custom-file)
+         (previous-r (default-value 'glassmacs-r-executable))
          (glassmacs-r-executable nil)
          (properties (mapcar (lambda (property)
                                  (cons property (copy-tree
@@ -231,7 +232,7 @@
       (dolist (property properties) (put 'glassmacs-r-executable (car property) (cdr property)))
       ;; Restore the process-wide variable and ESS override, not just its
       ;; Custom metadata: real R integration tests run in this same process.
-      (glassmacs-r--set-executable 'glassmacs-r-executable nil)
+      (glassmacs-r--set-executable 'glassmacs-r-executable previous-r)
       (delete-directory directory t))))
 
 (ert-deftest glassmacs-preferences-field-save-failure-restores-value-and-custom-state ()
