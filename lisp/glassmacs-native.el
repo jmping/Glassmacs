@@ -48,6 +48,8 @@ modified buffer is refused because the on-disk document would be stale."
   (when (buffer-modified-p)
     (user-error "Save changes explicitly before opening this file externally"))
   (let ((file (glassmacs-native--local-file)))
+    (unless (verify-visited-file-modtime (current-buffer))
+      (user-error "The file changed on disk; reopen it before opening externally"))
     (glassmacs-native--run-open file)))
 
 (defun glassmacs-copy-file-path ()
@@ -108,6 +110,8 @@ No source code is converted, printed, shared or staged silently."
     (user-error "Save changes explicitly before printing this file"))
   (let ((file (glassmacs-native--local-file))
         (helper (glassmacs-native--print-helper)))
+    (unless (verify-visited-file-modtime (current-buffer))
+      (user-error "The PDF changed on disk; reopen it before printing"))
     (unless (string-equal (downcase (or (file-name-extension file) "")) "pdf")
       (user-error "Native printing requires a PDF; explicitly export or render it first"))
     (unless helper (user-error "This build does not include native PDF printing"))
