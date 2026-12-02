@@ -234,8 +234,14 @@ The originating file buffer can be explicitly linked to a selected session."
          (source (and (buffer-local-value 'buffer-file-name base) base))
         (buffer (get-buffer-create "*Glassmacs R Health*")))
     (with-current-buffer buffer
+      ;; Mode hooks may inspect the current directory (ESS package support,
+      ;; for example).  Establish a local directory before changing modes:
+      ;; a remote source must never trigger SSH merely by opening R Health.
+      (setq-local default-directory (file-name-as-directory
+                                     (expand-file-name "~")))
       (glassmacs-diagnostics-r-sessions-mode)
-      (setq-local default-directory (expand-file-name "~"))
+      (setq-local default-directory (file-name-as-directory
+                                     (expand-file-name "~")))
       (setq-local glassmacs-diagnostics-r-session-source source)
       (glassmacs-diagnostics-r-session-refresh))
     (glassmacs-menu-display-utility buffer)))
