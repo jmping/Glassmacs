@@ -11,6 +11,12 @@
 > **Verification note (2026-11-06):** This document describes its subject area, not a current PR integration queue. For implementation and acceptance evidence consult the [acceptance matrix](acceptance-matrix.md); native macOS GUI acceptance is local, not a GitHub CI gate. Historical milestones and dated claims below should not be interpreted as current release certification.
 
 
+## Native application actions (experimental; physical validation pending)
+
+Glassmacs retains standard Emacs buffer and keymap semantics while making additional macOS actions available from File and Edit menus. **Reveal in Finder**, **Open in Default App**, and **Copy File Path** work on existing local files only; the second requires an unchanged, saved file. All reject TRAMP paths without probing the remote host. **Copy as Plain Text** and **Paste as Plain Text** preserve exact characters in prose and source-code input, without text substitutions or retained rich-text styling. These are explicit commands, not replacements for standard Command-C/Command-V.
+
+**Print Saved PDF (macOS)…** invokes a bundled universal Swift/PDFKit helper and displays the system Print/PDF dialog for an explicitly saved, unchanged local PDF. It does not quietly render R Markdown, Quarto, Sweave or other source formats; those workflows must separately produce a PDF first. The existing **Print Document (Emacs Spooler)…** action remains available and is not misrepresented as a native dialog. The native helper, dialog, modal cancellation and output destination need real physical Mac testing; CI only verifies build, packaging and refusal behavior. No automatic sharing, file export or user installation occurs.
+
 ## Native Share (experimental; pending macOS physical acceptance)
 
 The File menu exposes Share Selected Text and Share Saved Document when the bundled Cocoa Share helper is executable. This helper invokes the system NSSharingServicePicker using the existing selected text or an existing saved local file. Text reaches the helper through stdin, **not** a shell invocation or argv. The document action refuses unsaved, modified, remote/TRAMP, symlink and nonexistent files, and never silently saves or exports them. The helper's picker is a short-lived independent native UI; it does not create a second editing engine or modify Emacs buffers. The user must choose a destination in the system picker before any share is attempted.

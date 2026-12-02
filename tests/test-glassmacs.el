@@ -2061,11 +2061,12 @@ otherwise never build."
     (unwind-protect
         (with-temp-buffer
           (setq buffer-file-name path)
-          (cl-letf (((symbol-function 'executable-find) (lambda (_) "/usr/bin/open"))
+          (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+                    ((symbol-function 'executable-find) (lambda (_) "/usr/bin/open"))
                     ((symbol-function 'call-process)
                      (lambda (&rest args) (setq observed args) 0)))
             (glassmacs-reveal-in-finder)
-            (should (equal observed (list "open" nil nil nil "-R" path)))))
+            (should (equal observed (list "/usr/bin/open" nil nil nil "-R" path)))))
       (delete-file path))))
 
 (ert-deftest glassmacs-finder-reveal-reports-command-failure ()
@@ -2074,7 +2075,8 @@ otherwise never build."
     (unwind-protect
         (with-temp-buffer
           (setq buffer-file-name path)
-          (cl-letf (((symbol-function 'executable-find) (lambda (_) "/usr/bin/open"))
+          (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+                    ((symbol-function 'executable-find) (lambda (_) "/usr/bin/open"))
                     ((symbol-function 'call-process) (lambda (&rest _) 1)))
             (should-error (glassmacs-reveal-in-finder) :type 'user-error)))
       (delete-file path))))
