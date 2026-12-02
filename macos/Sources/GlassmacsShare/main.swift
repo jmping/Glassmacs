@@ -38,7 +38,8 @@ final class ShareApplication: NSObject, NSApplicationDelegate {
             let path = arguments[2]
             guard path.hasPrefix("/") && !path.contains("\u{0}"),
                   let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-                  attributes[.type] as? FileAttributeType == .typeRegular else {
+                  let fileType = attributes[.type] as? FileAttributeType,
+                  fileType == .typeRegular else {
                 fail("Share requires an existing regular local file")
                 return
             }
