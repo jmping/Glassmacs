@@ -45,9 +45,9 @@ This command never saves modifications or exports an Emacs buffer.  A
 modified buffer is refused because the on-disk document would be stale."
   (interactive)
   (glassmacs-native--require-mac)
+  (when (buffer-modified-p)
+    (user-error "Save changes explicitly before opening this file externally"))
   (let ((file (glassmacs-native--local-file)))
-    (when (buffer-modified-p)
-      (user-error "Save changes explicitly before opening this file externally"))
     (glassmacs-native--run-open file)))
 
 (defun glassmacs-copy-file-path ()
@@ -104,10 +104,10 @@ The user must explicitly export/render other source formats first.
 No source code is converted, printed, shared or staged silently."
   (interactive)
   (glassmacs-native--require-mac)
+  (when (buffer-modified-p)
+    (user-error "Save changes explicitly before printing this file"))
   (let ((file (glassmacs-native--local-file))
         (helper (glassmacs-native--print-helper)))
-    (when (buffer-modified-p)
-      (user-error "Save changes explicitly before printing this file"))
     (unless (string-equal (downcase (or (file-name-extension file) "")) "pdf")
       (user-error "Native printing requires a PDF; explicitly export or render it first"))
     (unless helper (user-error "This build does not include native PDF printing"))
