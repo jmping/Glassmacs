@@ -1,19 +1,5 @@
 # macOS manual acceptance checklist
 
-## SHARE-001 — Explicit macOS Share (NEW; NOT RUN)
-
-From a packaged Cocoa Glassmacs app with the bundled native helper, select a proper subset of text containing special characters and invoke Glassmacs → Share → Share Selected Text. Verify that macOS shows an actual system Share picker, the proposed payload is only that selection, and cancelling shares nothing. With no active selection verify that the action is unavailable or refuses without side effects. Verify the Emacs buffer and saved document are unchanged.
-
-For a saved local file, invoke Share Saved Document and verify the picker receives the intended file URL. Check refusal for modified, unsaved, nonregular and remote/TRAMP buffers; do not auto-save, stage, copy, render or upload. Verify no shell argv contains selection text, no share payload appears in diagnostic logs, and no unsolicited network access occurs on menu display. Exercise relaunch, dismissal, and second invocation. Test with a long Unicode selection and a large file, and confirm the picker does not leave an unresponsive process.
-
-This is a local native acceptance gate, not a CI-passed feature claim. A menu command's existence is not proof the Cocoa picker appeared or worked.
-
-## SPELL-004 — Literal command-input safety (NEW; NOT RUN)
-
-Test Cocoa text input and paste in scratch Lisp, M-x, minibuffer commands, shell/comint, ESS R console, R source, Markdown/Quarto code blocks and ordinary prose. Include identifiers such as readRDS, glassmacs-reopen, my_data, data.frame, --vanilla, quoted strings, paths and deliberately misspelled tokens. Check that typing, punctuation, completion, auto-correction, spelling feedback and undo never rewrite command syntax automatically. No smart punctuation or system-wide substitutions are permitted in code/command input. Spelling suggestion selection remains explicit. Prose-only highlighting remains off by default; demonstrate that opting into highlighting leaves text unchanged.
-
-
-
 > **Document ID:** DOC-MAC-CHECKLIST  
 > **Status:** Canonical  
 > **Owner:** Glassmacs maintainers  
@@ -242,3 +228,20 @@ Before starting: install the app in /Applications on the Mac under test, and run
 
 - [ ] When updating the Emacs pin, confirm the new release contains upstream commit ef448d2ca.
 - [ ] Close and reopen windows repeatedly (Command-W, Dock click, full screen) for a few minutes: Glassmacs never stops responding.
+
+## SHARE-001
+
+**Explicit macOS Share keeps selected text and saved files in scope** (P1). Result: **NOT RUN**
+
+- [ ] From packaged Cocoa Glassmacs, select a small Unicode region, choose Glassmacs > Share > Share Selected Text, and confirm the native picker shows only that selection; cancel without sharing.
+- [ ] Share an unchanged saved local file and confirm the picker receives the correct file URL.
+- [ ] Try dirty, unsaved, remote, symlink and missing documents: they must refuse without saving, exporting, probing remote hosts or sharing.
+- [ ] Verify a second invocation, dismissal, no selection payload in argv or diagnostics, and correct menu capability/enablement.
+
+## SPELL-004
+
+**Native spelling and text substitutions do not modify commands or source** (P0). Result: **NOT RUN**
+
+- [ ] Type, paste and complete misspelled R commands and symbols, Emacs Lisp, minibuffer commands, shell/ESS input and Quarto/Sweave code; verify exact literal text, including smart quotes and punctuation.
+- [ ] Check that spell suggestions, prose highlighting and contextual spelling never rewrite text without explicit selection, create abbrevs or override completion bindings.
+- [ ] Exercise real macOS spell-check, text replacement, keyboard profiles and undo on a physical Mac.
