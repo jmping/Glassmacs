@@ -239,6 +239,23 @@ does not provide a native macOS print dialog."
                     :help "Underline misspelled words in prose; never changes text"))
       ;; Upstream Cocoa GNU Emacs already supplies its application Services
       ;; menu.  Explain/discover it instead of adding a second provider.
+      (let ((appearance-menu (make-sparse-keymap "Appearance")))
+        (define-key glassmacs-menu [appearance] appearance-menu)
+        (define-key appearance-menu [system]
+          '(menu-item "Follow macOS Appearance" glassmacs-appearance-follow-system
+                      :button (:radio . (eq glassmacs-appearance-policy 'system))
+                      :help "Follow macOS light/dark appearance when using Glassmacs themes"))
+        (define-key appearance-menu [manual]
+          '(menu-item "Preserve Current Emacs Theme" glassmacs-appearance-use-manual
+                      :button (:radio . (eq glassmacs-appearance-policy 'manual))
+                      :help "Never automatically replace the current Emacs theme"))
+        (define-key appearance-menu [light]
+          '(menu-item "Glassmacs Light" glassmacs-appearance-use-light
+                      :button (:radio . (eq glassmacs-appearance-policy 'light))))
+        (define-key appearance-menu [dark]
+          '(menu-item "Glassmacs Dark" glassmacs-appearance-use-dark
+                      :button (:radio . (eq glassmacs-appearance-policy 'dark))))
+        (glassmacs-menu-install-dynamic-keys appearance-menu))
       (define-key glassmacs-menu [native-services-help]
         '(menu-item "About macOS Services…" glassmacs-macos-services-help
                     :help "Discover the upstream Emacs Services menu and commands"))
