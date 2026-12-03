@@ -24,6 +24,13 @@
     (should (equal (buffer-substring-no-properties (point-min) (point-max))
                    "naïve café — 中文\nbad\u200bspace"))))
 
+(ert-deftest glassmacs-characters-flags-bidi-and-hidden-control ()
+  (with-temp-buffer
+    (fundamental-mode)
+    (insert "a\u202e b" (string 27))
+    (glassmacs-characters-scan)
+    (should (= 2 (length glassmacs-characters--overlays)))))
+
 (ert-deftest glassmacs-characters-r-operator-not-typographic-prose ()
   (with-temp-buffer
     (emacs-lisp-mode)
