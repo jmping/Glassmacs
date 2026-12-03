@@ -257,6 +257,9 @@ does not provide a native macOS print dialog."
           '(menu-item "Glassmacs Dark" glassmacs-appearance-use-dark
                       :button (:radio . (eq glassmacs-appearance-policy 'dark))))
         (glassmacs-menu-install-dynamic-keys appearance-menu))
+      (define-key glassmacs-menu [drag-drop-help]
+        '(menu-item "About Drag & Drop…" glassmacs-native-drag-drop-help
+                    :help "Explain upstream Emacs Finder drops and literal text handling"))
       (define-key glassmacs-menu [native-services-help]
         '(menu-item "About macOS Services…" glassmacs-macos-services-help
                     :help "Discover the upstream Emacs Services menu and commands"))
