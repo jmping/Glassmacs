@@ -24,6 +24,16 @@
     (should (equal (buffer-substring-no-properties (point-min) (point-max))
                    "naïve café — 中文\nbad\u200bspace"))))
 
+(ert-deftest glassmacs-characters-opt-in-review-all-keeps-valid-unicode ()
+  (with-temp-buffer
+    (text-mode)
+    (insert "café α")
+    (glassmacs-characters-scan)
+    (should-not glassmacs-characters--overlays)
+    (glassmacs-characters-toggle-show-all)
+    (should (= 2 (length glassmacs-characters--overlays)))
+    (should (equal (buffer-string) "café α"))))
+
 (ert-deftest glassmacs-characters-flags-bidi-and-hidden-control ()
   (with-temp-buffer
     (fundamental-mode)
