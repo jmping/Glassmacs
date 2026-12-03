@@ -208,6 +208,12 @@ perform whitespace cleanup, autocorrection or surrounding text edits."
 
 ;; Respect delete-selection-mode without overriding ESS's keymap globally.
 (put 'glassmacs-r-insert-assignment-or-hyphen 'delete-selection t)
+
+(defun glassmacs-r-insert-assignment ()
+  "Insert an R <- operator explicitly from a native menu."
+  (interactive)
+  (insert "<-"))
+(put 'glassmacs-r-insert-assignment 'delete-selection t)
 (defvar glassmacs-r-assignment-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "-") #'glassmacs-r-insert-assignment-or-hyphen)
