@@ -76,19 +76,24 @@ before reporting an error; never silently claim the move succeeded."
                  (not (file-symlink-p target))
                  (verify-visited-file-modtime original))
       (user-error "File state changed; refusing to move"))
+    ;; Restrict this operation to same-filesystem renames.  A cross-volume
+    ;; rename may be implemented as copy-then-delete by file handlers, which
+    ;; defeats the atomicity and rollback assumptions of this command.
+    (let ((source-device (file-attribute-device-number (file-attributes source)))
+          (target-device (file-attribute-device-number
+                          (file-attributes (file-name-directory target)))))
+      (unless (and source-device target-device
+                   (equal source-device target-device))
+        (user-error "Cross-volume moves require Finder; source was not changed")))
+    ;; This check also protects against a new destination appearing between
+    ;; the earlier validation and the filesystem operation.  EMACS' prompt-
+    ;; on-existing form is deliberately NOT used: refuse rather than prompt.
     (rename-file source target nil)
+    ;; Buffer association is the critical step.  Cleanup and recent-file
+    ;; bookkeeping must not be allowed to trigger filesystem rollback after
+    ;; set-visited-file-name has already succeeded.
     (condition-case failure
-        (progn
-          (set-visited-file-name target t)
-          (set-buffer-modified-p nil)
-          ;; Upstream Emacs recentf and desktop track visited file identity.
-          ;; They remain the authoritative stores; do not write independent
-          ;; Glassmacs workspace or recovery indexes here.
-          (when (and (bound-and-true-p recentf-mode)
-                     (fboundp 'recentf-add-file))
-            (recentf-add-file target))
-          (message "Moved document to %s" target)
-          target)
+        (set-visited-file-name target t)
       (error
        (let ((restored
               (condition-case nil
@@ -101,7 +106,22 @@ before reporting an error; never silently claim the move succeeded."
             'glassmacs-file-lifecycle
             (format "File moved to %s, but buffer update failed; manual recovery required" target)
             :error))
-         (signal (car failure) (cdr failure)))))))
+         (signal (car failure) (cdr failure)))))
+    (set-buffer-modified-p nil)
+    ;; recentf is advisory; its failure must not roll back a successful
+    ;; association update.  Keep Emacs' buffer/window state authoritative.
+    (when (and (bound-and-true-p recentf-mode)
+               (fboundp 'recentf-add-file))
+      (condition-case err
+          (recentf-add-file target)
+        (error
+         (display-warning
+          'glassmacs-file-lifecycle
+          (format "Document moved but recentf update failed: %s"
+                  (error-message-string err))
+          :warning))))
+    (message "Moved document to %s" target)
+    target))
 
 (defun glassmacs-file-lifecycle-rename (new-name)
   "Rename the current saved document in its existing directory to NEW-NAME.
