@@ -176,6 +176,26 @@ Return a theme variant when set, or nil if no action was taken."
   (glassmacs-appearance-initialize)
   (message "Glassmacs appearance: %s" policy))
 
+(defun glassmacs-appearance-follow-system ()
+  "Follow the macOS appearance without replacing third-party themes."
+  (interactive)
+  (glassmacs-appearance-set-policy 'system))
+
+(defun glassmacs-appearance-use-manual ()
+  "Stop automatic changes and retain the currently enabled theme."
+  (interactive)
+  (glassmacs-appearance-set-policy 'manual))
+
+(defun glassmacs-appearance-use-light ()
+  "Select the Glassmacs light appearance when no third-party theme is active."
+  (interactive)
+  (glassmacs-appearance-set-policy 'light))
+
+(defun glassmacs-appearance-use-dark ()
+  "Select the Glassmacs dark appearance when no third-party theme is active."
+  (interactive)
+  (glassmacs-appearance-set-policy 'dark))
+
 (defgroup glassmacs-window-chrome nil
   "Subtle spacing around native Glassmacs document windows."
   :group 'faces)
