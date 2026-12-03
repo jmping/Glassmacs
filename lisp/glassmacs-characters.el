@@ -17,7 +17,7 @@
   '((?“ . "\"") (?” . "\"") (?‘ . "'") (?’ . "'")
     (?− . "-") (?– . "-") (?— . "--")
     (?× . "*") (?÷ . "/") (?≤ . "<=") (?≥ . ">=")
-    (?≠ . "!=") (?… . "...") (?ﬁ . "fi") (?ﬂ . "fl")
+    (?≠ . "!=") (?… . "...") (?← . "<-") (?→ . "->") (?ﬁ . "fi") (?ﬂ . "fl")
     (?\u00a0 . " ") (?\u2007 . " ") (?\u202f . " ")
     (?\u200b . "") (?\u200c . "") (?\u200d . "") (?\ufeff . "")
     (?\u2060 . "") (?\u00ad . "")
@@ -29,7 +29,7 @@
 (defconst glassmacs-characters--odd-spaces
   '(?\u00a0 ?\u2007 ?\u202f))
 (defconst glassmacs-characters--r-operators
-  '(?− ?× ?÷ ?≤ ?≥ ?≠ ?… ?“ ?” ?‘ ?’))
+  '(?− ?× ?÷ ?≤ ?≥ ?≠ ?… ?← ?→ ?“ ?” ?‘ ?’))
 (defconst glassmacs-characters--confusables '(?а ?е ?о ?р))
 (defvar-local glassmacs-characters--overlays nil)
 (defvar-local glassmacs-characters--timer nil)
