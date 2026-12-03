@@ -40,6 +40,12 @@
 (defconst glassmacs-characters--r-operators
   '(?− ?× ?÷ ?≤ ?≥ ?≠ ?… ?← ?→ ?“ ?” ?‘ ?’))
 (defconst glassmacs-characters--confusables '(?а ?е ?о ?р))
+(defconst glassmacs-characters--single-only-replacements
+  '(?а ?е ?о ?р ?α ?β ?γ)
+  "Characters not safe to transliterate individually during bulk conversion.
+Otherwise a partially recognized Greek or Cyrillic word could become
+a misleading mixed-script word.  Single-character replacement remains
+available explicitly.")
 (defvar-local glassmacs-characters--overlays nil)
 (defvar-local glassmacs-characters--timer nil)
 (defvar-local glassmacs-characters--encoding-cache nil)
@@ -184,14 +190,15 @@ Ordinary Unicode remains valid and is never automatically replaced."
     (glassmacs-characters-mode 1)))
 (add-hook 'after-change-major-mode-hook #'glassmacs-characters--maybe-enable)
 
-(defun glassmacs-characters--ascii (char)
-  "Known ASCII alternative or Unicode compatibility decomposition, if safe."
-  (or (cdr (assq char glassmacs-characters--mapping))
+(defun glassmacs-characters--ascii (char &optional bulk)
+  "Known ASCII equivalent, or nil; BULK avoids partial-script corruption."
+  (unless (and bulk (memq char glassmacs-characters--single-only-replacements))
+    (or (cdr (assq char glassmacs-characters--mapping))
       (let* ((norm (ucs-normalize-NFKD-string (char-to-string char)))
              (plain (replace-regexp-in-string "[\u0300-\u036f]" "" norm)))
         (and (not (equal norm (char-to-string char)))
              (cl-every (lambda (c) (< c 128)) (string-to-list plain))
-             plain))))
+             plain)))))
 
 (defun glassmacs-characters--position-and-char ()
   (let ((pos (if (char-after) (point) (1- (point)))))
@@ -231,7 +238,7 @@ Never discard unknown characters."
                 (or (eq target 'ascii)
                     (and (eq target 'encoding)
                          (glassmacs-characters--unencodable-p ch))))
-           (or (glassmacs-characters--ascii ch) raw)
+           (or (glassmacs-characters--ascii ch t) raw)
          raw)))
    (string-to-list text) ""))
 
