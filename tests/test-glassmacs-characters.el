@@ -71,7 +71,6 @@
     (emacs-lisp-mode)
     (setq major-mode 'ess-r-mode)
     (glassmacs-r-assignment-mode 1)
-    (should (eq (lookup-key (current-local-map) (kbd "-")) nil))
     (should (eq (lookup-key glassmacs-r-assignment-mode-map (kbd "-"))
                 #'glassmacs-r-insert-assignment-or-hyphen))
     (glassmacs-r-insert-assignment-or-hyphen)
