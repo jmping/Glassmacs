@@ -54,6 +54,16 @@
     (glassmacs-characters-scan)
     (should-not glassmacs-characters--overlays)))
 
+(ert-deftest glassmacs-characters-long-scripts-scan-near-point ()
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (setq major-mode 'ess-r-mode)
+    (insert (make-string 500 ?x) " ≤ ")
+    (goto-char (point-max))
+    (let ((glassmacs-characters-max-scan 60))
+      (glassmacs-characters-scan)
+      (should (= 1 (length glassmacs-characters--overlays))))))
+
 (ert-deftest glassmacs-characters-encoding-compatibility ()
   (with-temp-buffer
     (setq buffer-file-coding-system 'us-ascii)
