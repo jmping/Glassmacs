@@ -58,7 +58,7 @@ these same commands, so they cannot disagree about the queue."
     (define-key menu [assignment-toggle]
       '(menu-item "Aquamacs - Key Inserts <-"
                   glassmacs-r-assignment-mode
-                  :button (:toggle glassmacs-r-assignment-mode)))
+                  :button (:toggle . glassmacs-r-assignment-mode)))
     (define-key menu [insert-assignment]
       '(menu-item "Insert <-" glassmacs-r-insert-assignment))
     (define-key menu [character-review]
