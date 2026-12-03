@@ -46,6 +46,24 @@ punctuation, substitution or smart spacing by default."
   (should-not (bound-and-true-p electric-quote-mode))
   (should-not (bound-and-true-p abbrev-mode)))
 
+(ert-deftest glassmacs-editing-r-assignment-actual-keystrokes ()
+  "Test real key dispatch, including literal-hyphen escape and buffer opt-out."
+  (glassmacs-editing-test--in-selected-buffer
+   (emacs-lisp-mode)
+   ;; ESS might not be installed on minimal CI runners; only the key
+   ;; dispatch and minor-mode behavior are under test here.
+   (setq major-mode 'ess-r-mode)
+   (glassmacs-r-assignment-mode 1)
+   (execute-kbd-macro "-")
+   (should (equal (buffer-string) "<-"))
+   (erase-buffer)
+   (execute-kbd-macro "--")
+   (should (equal (buffer-string) "-"))
+   (glassmacs-r-assignment-mode -1)
+   (erase-buffer)
+   (execute-kbd-macro "-")
+   (should (equal (buffer-string) "-"))))
+
 (ert-deftest glassmacs-editing-typing-replaces-selection-literally ()
   (should delete-selection-mode)
   (glassmacs-editing-test--in-selected-buffer
