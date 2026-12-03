@@ -245,5 +245,53 @@
       (when (buffer-live-p buffer)
         (let ((kill-buffer-query-functions nil)) (kill-buffer buffer))))))
 
+(ert-deftest glassmacs-spelling-buffer-overrides-survive-global-changes ()
+  (let ((glassmacs-check-spelling-while-typing nil)
+        (a (generate-new-buffer " *spell-a*"))
+        (b (generate-new-buffer " *spell-b*")))
+    (unwind-protect
+        (cl-letf (((symbol-function 'glassmacs-spelling--require-program) #'ignore)
+                  ((symbol-function 'glassmacs-spelling-program) (lambda () "checker"))
+                  ((symbol-function 'flyspell-mode)
+                   (lambda (arg) (setq-local flyspell-mode (> arg 0)))))
+          (with-current-buffer a
+            (text-mode)
+            (glassmacs-toggle-buffer-spelling)
+            (should flyspell-mode))
+          (with-current-buffer b
+            (text-mode)
+            (should-not flyspell-mode))
+          (let ((glassmacs-check-spelling-while-typing t))
+            (with-current-buffer a
+              (glassmacs-toggle-buffer-spelling)
+              (glassmacs-spelling--apply-buffer)
+              (should-not flyspell-mode)
+              (should-error (glassmacs-check-spelling) :type 'user-error)
+              (glassmacs-reset-buffer-spelling)
+              (should flyspell-mode))
+            (with-current-buffer b
+              (glassmacs-spelling--apply-buffer)
+              (should flyspell-mode))))
+      (kill-buffer a)
+      (kill-buffer b))))
+
+(ert-deftest glassmacs-spelling-protects-known-hyphenated-commands ()
+  (should (equal (glassmacs-spelling-test--skipped
+                  "Use find-file but not teh.")
+                 '("find" "file"))))
+
+(ert-deftest glassmacs-spelling-cache-is-buffer-local ()
+  (let ((a (generate-new-buffer " *spell-cache-a*"))
+        (b (generate-new-buffer " *spell-cache-b*")))
+    (unwind-protect
+        (progn
+          (with-current-buffer a
+            (setq glassmacs-spelling--r-names (make-hash-table :test #'equal))
+            (puthash "uniqueobject" t glassmacs-spelling--r-names))
+          (with-current-buffer b
+            (should-not glassmacs-spelling--r-names)))
+      (kill-buffer a)
+      (kill-buffer b))))
+
 (provide 'test-glassmacs-spelling)
 ;;; test-glassmacs-spelling.el ends here
