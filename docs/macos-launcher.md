@@ -11,6 +11,12 @@
 > **Verification note (2026-11-06):** This document describes its subject area, not a current PR integration queue. For implementation and acceptance evidence consult the [acceptance matrix](acceptance-matrix.md); native macOS GUI acceptance is local, not a GitHub CI gate. Historical milestones and dated claims below should not be interpreted as current release certification.
 
 
+## Native drag/drop and Pasteboard boundary (M6; source implementation)
+
+Glassmacs keeps **upstream GNU Emacs Cocoa's event and Pasteboard handlers** rather than installing a replacement drag manager, clipboard format translator, or second text input path. The **Glassmacs → About Drag & Drop…** command explains how the existing Cocoa integration works. `M-x glassmacs-native-open-dropped-files` provides an explicit local-file fallback; it validates all paths before opening any file, deduplicates repeat paths, preserves order, and refuses remote/TRAMP, missing and nonregular files without creating remote connections or partially opening a mixed collection.
+
+This does **not** constitute physical acceptance of Finder drag/drop or external rich Pasteboard formats. Test actual multiple-file drops, text drops in R/ESS/minibuffer versus prose, filenames containing spaces/non-ASCII characters, drop rejection/undo, normal Command-C/Command-V, the explicit plain-text commands, and interoperable HTML/RTF/PDF clipboard sources. Confirm no smart text substitutions or spelling correction in source code or commands and no new keymap takeover. macOS Shortcuts/AppleScript orchestration remains separate future work; avoid unverified system Services or automation registrations.
+
 ## Local document lifecycle — explicit Rename and Move (M5, source implementation)
 
 The File menu offers **Rename Saved Document…** and **Move Saved Document…**, using Emacs's `rename-file` and `set-visited-file-name` rather than an independent document database or Finder subprocess. These are explicit actions on an existing, clean, unchanged local visited file. The operation refuses TRAMP files, symbolic-link source identities, nonexistent or stale files, invalid names, destination collisions, nonexistent target directories and files already visited at the proposed destination. Modified buffers must be saved manually before moving. New files are never silently created and destination files are never overwritten.

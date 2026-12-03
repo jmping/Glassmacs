@@ -258,5 +258,56 @@
               (should-not invoked))
           (delete-file file))))))
 
+
+(ert-deftest glassmacs-native-dropped-files-are-local-deduplicated-and-ordered ()
+  (let ((one (make-temp-file "glassmacs-dropped-1-" nil ".R"))
+        (two (make-temp-file "glassmacs-dropped-2-" nil ".qmd"))
+        (opened nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'find-file)
+                   (lambda (path) (push path opened))))
+          (glassmacs-native-open-dropped-files (list one two one))
+          (should (equal (nreverse opened) (list one two))))
+      (delete-file one)
+      (delete-file two))))
+
+(ert-deftest glassmacs-native-dropped-files-reject-mixed-remote-atomically ()
+  (let ((local (make-temp-file "glassmacs-dropped-local-"))
+        (opened nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'find-file)
+                   (lambda (&rest _) (setq opened t)))
+                  ((symbol-function 'file-regular-p)
+                   (lambda (path)
+                     (if (file-remote-p path)
+                         (error "never stat a TRAMP file")
+                       t))))
+          (should-error
+           (glassmacs-native-open-dropped-files
+            (list local "/ssh:never-connect.invalid:/home/secret.R"))
+           :type 'user-error)
+          (should-not opened))
+      (delete-file local))))
+
+(ert-deftest glassmacs-native-dropped-files-refuse-missing-and-directories ()
+  (let ((directory (make-temp-file "glassmacs-drop-dir-" t))
+        (opened nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'find-file)
+                   (lambda (&rest _) (setq opened t))))
+          (should-error
+           (glassmacs-native-open-dropped-files (list directory))
+           :type 'user-error)
+          (should-error
+           (glassmacs-native-open-dropped-files
+            (list (expand-file-name "missing-file.R" directory)))
+           :type 'user-error)
+          (should-not opened))
+      (delete-directory directory t))))
+
+(ert-deftest glassmacs-native-drag-drop-discovery-not-a-replacement-handler ()
+  (should (commandp 'glassmacs-native-drag-drop-help))
+  (should-not (boundp 'glassmacs-native-drop-replaces-cocoa-handler)))
+
 (provide 'test-glassmacs-native)
 ;;; test-glassmacs-native.el ends here
