@@ -32,15 +32,16 @@
   (should-not flyspell-use-meta-tab)
   (should-not flyspell-abbrev-p)
   (should-not (lookup-key flyspell-mode-map (kbd "M-TAB")))
-  (should-not glassmacs-check-spelling-while-typing))
+  (should (default-value 'glassmacs-check-spelling-while-typing)))
 
-(ert-deftest glassmacs-spelling-while-typing-is-prose-only-and-opt-in ()
+(ert-deftest glassmacs-spelling-while-typing-is-prose-only-and-can-be-disabled ()
   (let (enabled)
     (cl-letf (((symbol-function 'flyspell-mode)
                (lambda (&optional arg) (push (cons major-mode arg) enabled)))
               ((symbol-function 'glassmacs-spelling-program)
                (lambda () "/bin/hunspell")))
-      (with-temp-buffer (text-mode))
+      (let ((glassmacs-check-spelling-while-typing nil))
+        (with-temp-buffer (text-mode)))
       (should-not enabled)
       (let ((glassmacs-check-spelling-while-typing t))
         (with-temp-buffer (text-mode))
@@ -59,7 +60,8 @@
   "With a real checker, misspellings are marked and the text is untouched."
   (let ((program (glassmacs-spelling-program)))
     (unless program (ert-skip "No spell checker is installed"))
-    (let ((ispell-program-name program)
+    (let ((glassmacs-check-spelling-while-typing nil)
+          (ispell-program-name program)
           ;; Checkers pick their dictionary from LANG, which test machines
           ;; may not set; on macOS, Cocoa Emacs and the shell import set it.
           (process-environment (cons "LANG=en_US.UTF-8" process-environment))
