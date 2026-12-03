@@ -1,5 +1,7 @@
 ;;; glassmacs-appearance.el --- Glassmacs light and dark themes -*- lexical-binding: t; -*-
 
+(require 'cl-lib)
+
 (deftheme glassmacs-dark "A readable dark theme for scientific programming.")
 (custom-theme-set-faces
  'glassmacs-dark
@@ -109,10 +111,10 @@ normally denotes Light appearance.  Other errors preserve the theme."
             (cond
              ((eq status 0)
               (if (string-match-p "\\bDark\\b" (buffer-string))
-                  'dark nil))
+                  'dark 'light))
              ((and (eq status 1)
                    (string-match-p
-                    "does not exist\\|not found\\|not found"
+                    "does not exist\\|not found"
                     (downcase (buffer-string))))
               'light)
              (t nil))))))))
