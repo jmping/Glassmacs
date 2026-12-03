@@ -67,6 +67,15 @@ This campaign adds *platform integration*, not a competing editor or RStudio-lik
 
 Start with M1 + M2, followed by M3. Iterate in small stacked draft PRs **on #112's integration branch**, not on main, while Copilot separately qualifies the frozen candidate. Preserve native physical acceptance, signing, licensing and release gates. Do not claim menu existence alone establishes a functioning macOS share sheet.
 
+## Mac-native follow-up stage M4–M6 (source development)
+
+The M3 system integration stage for Quick Look, explicit Open With, and upstream Services discovery was merged into **draft integration #112** as PR #148, subject to the already-defined physical Mac acceptance gates. Do not confuse merged source changes with a released app.
+
+- **M4 appearance** (current stacked source PR): optional macOS light/dark following, manual-first defaults, user theme preservation, bounded monitoring and a native menu backed by ordinary Emacs Customize. The source behavior is distinct from real Cocoa multi-display/VoiceOver acceptance.
+- **M5 document lifecycle** (next): respect upstream `file-notify`, `revert-buffer`, `recentf`, `desktop` and existing Glassmacs recovery/session state. Add only missing user-invoked Finder rename/move operations with explicit modified-buffer refusal, conflict prevention, and multi-window alias updates. Avoid silently relocating a visited file or discarding edits.
+- **M6 interaction/automation** (subsequent): verify existing Cocoa drag/drop, Pasteboard, text services, and native menus before adding adapters. Preserve source literalness and existing Emacs keymaps. Prefer upstream solutions to new helper processes.
+- **Acceptance**: CI/Ert, reproducible packaged build, exact-head evidence and physically exercised dialogs, VoiceOver, non-English keyboards, appearance switching, and real document identity. No new subsystem is deemed complete based solely on static tests.
+
 ## Milestone 1 — Initial foundation (merged; prototype)
 
 **Delivered:** modular Emacs Lisp entry point, isolated package storage, hybrid keybinding implementation, dark/light themes, initial ESS/R and document associations, local Shiny commands, ERT tests and documentation.
