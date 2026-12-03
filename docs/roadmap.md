@@ -373,6 +373,24 @@ Record dependencies, skips, tested versions, failures and benchmark conditions i
 - [Keyboard profile](keybindings.md): current and intended macOS/Emacs key behavior.
 - Future ADRs: execution profile schema/trust, ESS session selection, remote path mapping, SSH command safety, job cancellation, artifact preview and SyncTeX strategy.
 
+## Unicode and R typing safety (stacked development branch)
+
+Character review is independent of prose spelling and runtime R semantics.
+PR work implements bounded, nonmutating blue-underlined character diagnostics;
+single-character ASCII replacement; reviewed and undoable region conversion
+to plain text or target file encoding; canonical NFC normalization; and
+R-source-only Aquamacs-style one/two-press `-` / `<-` insertion with a
+buffer-local off switch. Unknown Unicode must remain intact, including
+characters with no safe ASCII equivalent. Character review must not invoke
+R, query remote systems, or silently change source text.
+
+Acceptance: confirm strings, R comments, prose and multilingual identifiers
+are not spuriously flagged; ensure encoding-specific warnings follow changes
+to the buffer file coding system; ensure double-`-` restores literal hyphen
+only after the exact preceding insertion; preserve ordinary ESS keybindings
+and text entry outside R source; verify Mac menu and context menu behavior.
+Physical Mac and real ESS checks remain release gates.
+
 ## Scope management
 
 Each milestone should land as small reviewable PRs with working code and tests. Do not postpone the initial R/ESS usability work for Swift packaging. Equally, do not require a complete remote framework to support basic local LaTeX: AUCTeX and existing TeX tooling should work through the same local execution facilities first. Remote PDF preview and SyncTeX need explicit integration, but not a new backend architecture.
