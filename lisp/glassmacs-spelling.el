@@ -11,7 +11,7 @@
 ;; is no autocorrect, no correction while typing and no abbrev creation
 ;; from corrections.  A word changes only when you choose a correction
 ;; explicitly (from the right-click menu, `ispell-word', or flyspell's
-;; C-. and C-; commands).  Checking while typing is off by default and,
+;; C-. and C-; commands).  Checking while typing is on by default and,
 ;; when turned on, applies to prose modes only, never to source code.
 
 (require 'cl-lib)
@@ -34,9 +34,9 @@ provider (install it with `brew install enchant')."
   (when (fboundp 'glassmacs-spelling--apply-to-buffers)
     (glassmacs-spelling--apply-to-buffers)))
 
-(defcustom glassmacs-check-spelling-while-typing nil
+(defcustom glassmacs-check-spelling-while-typing t
   "Whether prose buffers underline misspelled words as you type.
-This only highlights words; it never changes text.  It applies to
+This only marks words with a wavy underline; it never changes text.  It applies to
 `text-mode' and modes derived from it, not to programming modes."
   :type 'boolean
   :set #'glassmacs-spelling--set-while-typing
@@ -98,6 +98,13 @@ This only highlights words; it never changes text.  It applies to
   (setq flyspell-abbrev-p nil))
 
 (with-eval-after-load 'flyspell
+  ;; Respect saved face customizations; use native Emacs wavy underlines.
+  (unless (get 'flyspell-incorrect 'saved-face)
+    (face-spec-set 'flyspell-incorrect
+                   '((t (:underline (:style wave :color "#d34b4b")))) 'face-defface-spec))
+  (unless (get 'flyspell-duplicate 'saved-face)
+    (face-spec-set 'flyspell-duplicate
+                   '((t (:underline (:style wave :color "#b87928")))) 'face-defface-spec))
   (unless (get 'flyspell-use-meta-tab 'saved-value)
     (define-key flyspell-mode-map (kbd "M-TAB") nil)))
 
@@ -119,10 +126,14 @@ Return the program, or nil when none is installed."
 (defun glassmacs-spelling--maybe-enable ()
   "Turn on check-only spell checking in this prose buffer when enabled."
   (when (and (glassmacs-spelling-buffer-enabled-p)
+             (not (bound-and-true-p flyspell-mode))
              (glassmacs-spelling-program))
-    (flyspell-mode 1)))
+    (condition-case nil
+        (progn (setq-local flyspell-abbrev-p nil)
+               (flyspell-mode 1))
+      (error (when (bound-and-true-p flyspell-mode) (flyspell-mode -1))))))
 
-(add-hook 'text-mode-hook #'glassmacs-spelling--maybe-enable)
+(add-hook 'after-change-major-mode-hook #'glassmacs-spelling--maybe-enable)
 
 (defun glassmacs-spelling--apply-to-buffers ()
   "Apply `glassmacs-check-spelling-while-typing' to open prose buffers."
