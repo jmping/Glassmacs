@@ -43,6 +43,8 @@
 (defvar-local glassmacs-characters--overlays nil)
 (defvar-local glassmacs-characters--timer nil)
 (defvar-local glassmacs-characters--encoding-cache nil)
+(defvar-local glassmacs-characters-show-all nil
+  "When non-nil, also annotate all otherwise valid non-ASCII characters.")
 
 (defun glassmacs-characters--target-coding ()
   "Return buffer target coding when it is explicitly constrained."
@@ -93,7 +95,9 @@ Cache by character and target encoding so multilingual documents remain fast."
          (memq ch glassmacs-characters--confusables)
          (or (glassmacs-characters--ascii-letter-p (char-before pos))
              (glassmacs-characters--ascii-letter-p (char-after (1+ pos)))))
-    "Mixed-script identifier has a confusable character")))
+    "Mixed-script identifier has a confusable character")
+   ((and glassmacs-characters-show-all (> ch 127))
+    "Non-ASCII character (informational; valid Unicode is allowed)")))
 
 (defun glassmacs-characters--clear ()
   (mapc #'delete-overlay glassmacs-characters--overlays)
@@ -159,6 +163,15 @@ Cache by character and target encoding so multilingual documents remain fast."
       (cancel-timer glassmacs-characters--timer))
     (setq glassmacs-characters--timer nil)
     (glassmacs-characters--clear)))
+
+(defun glassmacs-characters-toggle-show-all ()
+  "Toggle highlighting of all non-ASCII characters in this buffer.
+Ordinary Unicode remains valid and is never automatically replaced."
+  (interactive)
+  (setq-local glassmacs-characters-show-all (not glassmacs-characters-show-all))
+  (glassmacs-characters-scan)
+  (message "Highlight all non-ASCII: %s"
+           (if glassmacs-characters-show-all "on" "off")))
 
 (defun glassmacs-characters--maybe-enable ()
   (when (and glassmacs-characters-auto-review
@@ -278,6 +291,10 @@ Never discard unknown characters."
     (when (keymapp edit)
       (define-key menu [scan] '(menu-item "Review Special Characters"
                                          glassmacs-characters-scan))
+      (define-key menu [show-all]
+        '(menu-item "Highlight All Non-ASCII Characters"
+                    glassmacs-characters-toggle-show-all
+                    :button (:toggle glassmacs-characters-show-all)))
       (define-key menu [inspect] '(menu-item "Inspect Character"
                                             glassmacs-characters-inspect-at-point))
       (define-key menu [replace] '(menu-item "Replace with Plain Text"
