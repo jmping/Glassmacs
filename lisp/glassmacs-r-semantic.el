@@ -13,10 +13,10 @@
 (make-variable-buffer-local 'glassmacs-r-semantic-shadowing)
 
 (defface glassmacs-r-semantic-typo
-  '((t (:underline (:style dots :color "#c28a24"))))
+  '((t (:underline (:style wave :color "#c28a24"))))
   "Possible identifier typo." :group 'glassmacs-r-semantic)
 (defface glassmacs-r-semantic-shadow
-  '((t (:underline (:style line :color "#9472cd"))))
+  '((t (:underline "#9472cd")))
   "Competing bindings; informational, not an error." :group 'glassmacs-r-semantic)
 
 (defvar-local glassmacs-r-semantic--snapshot nil)
