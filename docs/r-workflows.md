@@ -11,6 +11,31 @@
 > **Verification note (2026-11-06):** This document describes its subject area, not a current PR integration queue. For implementation and acceptance evidence consult the [acceptance matrix](acceptance-matrix.md); native macOS GUI acceptance is local, not a GitHub CI gate. Historical milestones and dated claims below should not be interpreted as current release certification.
 
 
+## Unicode, special characters and file encodings (development candidate)
+
+Glassmacs now has a draft nonmutating character-review layer for editable
+text and code buffers. Review flags truly invisible characters, nonstandard
+spaces, text that cannot be represented in the buffer's selected file encoding,
+and a small, conservative set of typographic R operators and mixed-script
+confusables. Ordinary accented names, non-Latin text and typographic prose in
+UTF-8 buffers are **not** errors. Review is on by default where applicable
+and can be disabled per buffer with `M-x glassmacs-characters-mode`;
+`glassmacs-characters-auto-review` controls the default.
+
+The native **Edit → Character Tools** menu offers **Review Special
+Characters**, **Inspect Character**, **Replace with Plain Text**, **Convert
+Selection to Plain Text**, **Make Selection Compatible with Encoding**, and
+**Normalize Selection to Unicode NFC**. The R context menu also exposes
+character inspection and a per-character replacement. Conversion is always
+explicit, previewed in a separate buffer, requires confirmation, and is
+undoable. Characters without a reliable replacement are preserved. File
+encoding compatibility is checked against the selected target coding system,
+not an arbitrary ASCII-only rule. Bulk review is bounded for responsiveness.
+
+These are development-branch capabilities, not a claim of signed-app or
+physical Mac acceptance. The separate R semantic identifier analysis remains
+gated by execution provenance and has not been enabled by this work.
+
 ## ESS and R
 
 ### Finding workflows and preferences
