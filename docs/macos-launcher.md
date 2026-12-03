@@ -11,6 +11,12 @@
 > **Verification note (2026-11-06):** This document describes its subject area, not a current PR integration queue. For implementation and acceptance evidence consult the [acceptance matrix](acceptance-matrix.md); native macOS GUI acceptance is local, not a GitHub CI gate. Historical milestones and dated claims below should not be interpreted as current release certification.
 
 
+## Local document lifecycle — explicit Rename and Move (M5, source implementation)
+
+The File menu offers **Rename Saved Document…** and **Move Saved Document…**, using Emacs's `rename-file` and `set-visited-file-name` rather than an independent document database or Finder subprocess. These are explicit actions on an existing, clean, unchanged local visited file. The operation refuses TRAMP files, symbolic-link source identities, nonexistent or stale files, invalid names, destination collisions, nonexistent target directories and files already visited at the proposed destination. Modified buffers must be saved manually before moving. New files are never silently created and destination files are never overwritten.
+
+The existing Emacs buffer, its contents and windows remain authoritative. If the disk move succeeds but Emacs cannot update its visited filename, the command attempts to put the file back and reports any failed rollback. The normal `recentf`, `desktop`, Glassmacs workspace and recovery facilities remain the only document state mechanisms. This integration is **not yet qualified on a physical Mac**: confirm Finder identity, multiple windows on the same buffer, destination rename conflicts, file-watch notifications, auto-revert and external file changes, iCloud and removable volumes, and recovery of partial failure before public release.
+
 ## Appearance follows macOS by explicit opt-in (M4; source implementation)
 
 Glassmacs has two native-friendly themes already. The new **Glassmacs → Appearance** menu allows **Preserve Current Emacs Theme** (default), **Follow macOS Appearance**, **Glassmacs Light**, and **Glassmacs Dark**. System following reads macOS' `AppleInterfaceStyle` global preference using `/usr/bin/defaults` without a shell and polls only when the user opted in on graphical macOS. It does not silently replace a user-installed theme; any enabled third-party theme blocks automatic switching. Manual mode stops polling without changing the current theme. Users can also change `glassmacs-appearance-policy` through Emacs Customize, so configuration remains ordinary Emacs Lisp.
