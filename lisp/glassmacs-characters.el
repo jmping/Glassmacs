@@ -33,6 +33,7 @@
 (defconst glassmacs-characters--confusables '(?а ?е ?о ?р))
 (defvar-local glassmacs-characters--overlays nil)
 (defvar-local glassmacs-characters--timer nil)
+(defvar-local glassmacs-characters--encoding-cache nil)
 
 (defun glassmacs-characters--target-coding ()
   "Return buffer target coding when it is explicitly constrained."
@@ -41,11 +42,21 @@
     (unless (memq base '(nil undecided utf-8 utf-8-auto)) base)))
 
 (defun glassmacs-characters--unencodable-p (char)
-  "Whether CHAR is unsupported by the actual buffer file coding."
+  "Whether CHAR cannot be represented in the buffer target encoding.
+Cache by character and target encoding so multilingual documents remain fast."
   (when-let ((coding (glassmacs-characters--target-coding)))
-    (not (cl-some (lambda (candidate)
-                    (eq coding (coding-system-base candidate)))
-                  (find-coding-systems-string (char-to-string char))))))
+    (unless (hash-table-p glassmacs-characters--encoding-cache)
+      (setq glassmacs-characters--encoding-cache (make-hash-table :test 'equal)))
+    (let* ((key (cons coding char))
+           (cached (gethash key glassmacs-characters--encoding-cache :unknown)))
+      (if (eq cached :unknown)
+          (let ((unsupported
+                 (not (cl-some (lambda (candidate)
+                                 (eq coding (coding-system-base candidate)))
+                               (find-coding-systems-string (char-to-string char))))))
+            (puthash key unsupported glassmacs-characters--encoding-cache)
+            unsupported)
+        cached))))
 
 (defun glassmacs-characters--r-code-p (pos)
   "Only R source code, excluding strings and comments."
