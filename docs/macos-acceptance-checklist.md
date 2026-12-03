@@ -14,6 +14,7 @@
 Run these on the build being released, not on an earlier one. Record each result as a dated line in the `clean_machine` field of the check in `acceptance/matrix.toml` (for example `2026-11-02 pass, macOS 15.1 arm64, build 1a2b3c4`), then run `scripts/acceptance-matrix render`. Until then every check here is **NOT RUN**.
 
 Before starting: install the app in /Applications on the Mac under test, and run `M-x glassmacs-self-check` there; it should report no FAIL lines.
+
 ## DIST-001
 
 **Bundled native libraries resolve inside the app** (P0). Result: **NOT RUN**
