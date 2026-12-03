@@ -25,7 +25,7 @@
 # A green batch run never counts as GUI acceptance: packaged_app is "ci"
 # only when a Layer B check or Layer C scenario runs against the app.
 
-reviewed = "2026-12-02"
+reviewed = "2026-12-03"
 
 [[check]]
 id = "DIST-001"
@@ -699,14 +699,15 @@ id = "APPEAR-001"
 title = "Light and dark appearance changes"
 severity = "P2"
 evidence = ["glassmacs:issue-34-other-risks"]
-exposure = "Glassmacs does not yet follow the system appearance (deferred)."
-layers = ["D"]
-tests = []
-implemented = "no"
-automated = "no"
+exposure = "Optional system appearance following is implemented in Lisp, but its actual Cocoa behavior, focus, theme preservation and multi-frame rendering have not been exercised on a physical Mac."
+layers = ["A", "D"]
+tests = ["ert:glassmacs-appearance-default-is-manual", "ert:glassmacs-appearance-no-global-theme-takeover", "ert:glassmacs-appearance-system-refresh-idempotent", "ert:glassmacs-appearance-system-can-switch-light-dark", "ert:glassmacs-appearance-manual-never-switches", "ert:glassmacs-appearance-macos-read-never-uses-shell", "ert:glassmacs-appearance-toggle-timer-does-not-leak"]
+implemented = "partial"
+automated = "partial"
 packaged_app = "NOT RUN"
 clean_machine = "NOT RUN"
-manual = ["Switch System Settings > Appearance between Light and Dark while Glassmacs runs: windows stay readable (following the change is not yet implemented)."]
+rationale = "The source implements opt-in preference polling; static ERT checks do not verify actual Cocoa appearance notifications, display frames or custom theme persistence."
+manual = ["With manual policy, change macOS Light/Dark and verify Glassmacs retains the selected Emacs theme; with system policy opt-in, verify Glassmacs light/dark changes in a live Cocoa frame.", "Use a third-party Emacs theme, two graphical frames, a non-English keyboard and an alternate display; verify no automatic theme replacement, text mutation, focus loss or redraw problems.", "Disable system following and restart: timer stops and user-selected preferences persist."]
 
 [[check]]
 id = "SEC-001"
@@ -796,6 +797,38 @@ packaged_app = "NOT RUN"
 clean_machine = "NOT RUN"
 rationale = "Cocoa text input, input methods and system substitution settings cannot be certified by batch tests."
 manual = ["Type, paste and complete misspelled R commands and symbols, Emacs Lisp, minibuffer commands, shell/ESS input and Quarto/Sweave code; verify exact literal text, including smart quotes and punctuation.", "Check that spell suggestions, prose highlighting and contextual spelling never rewrite text without explicit selection, create abbrevs or override completion bindings.", "Exercise real macOS spell-check, text replacement, keyboard profiles and undo on a physical Mac."]
+
+
+[[check]]
+id = "FILEMOVE-001"
+title = "Rename or move a saved local document without losing data"
+severity = "P0"
+evidence = ["glassmacs:macos-document-lifecycle"]
+exposure = "File moves, especially across volumes or during external edits, can leave Emacs buffers and filesystem paths inconsistent."
+layers = ["A", "D"]
+tests = ["ert:glassmacs-file-lifecycle-moves-saved-document-with-buffer-identity", "ert:glassmacs-file-lifecycle-refuses-dirty-file-no-mutation", "ert:glassmacs-file-lifecycle-refuses-remote-before-stat", "ert:glassmacs-file-lifecycle-refuses-collisions-and-symlinks", "ert:glassmacs-file-lifecycle-refuses-stale-source", "ert:glassmacs-file-lifecycle-move-rolls-back-on-rename-buffer-failure", "ert:glassmacs-file-lifecycle-refuses-invalid-new-name"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Source tests verify basic local-file/refusal/rollback behavior, but race conditions, aliases, multiple windows and cross-volume moves require real filesystem and Cocoa acceptance."
+manual = ["Using two Emacs windows on the same saved .R file, rename it in its current directory and verify the buffer identity, file state, frame presentation and recentf entry remain valid.", "Move an unchanged saved file within one volume and between different volumes (including a removable volume), then edit/save and reopen in Finder; verify exactly one canonical file and no document loss.", "Attempt destination conflicts, symlink aliases, external file replacement, modified source buffers, cross-volume error and filesystem-denied moves: reject safely without overwriting or losing source data.", "If any operation reports a failed rollback or uncertain state, preserve files and report exact original/destination paths without performing a second automatic move."]
+
+[[check]]
+id = "DROP-001"
+title = "Native Finder file drop keeps literal paths and existing Cocoa ownership"
+severity = "P1"
+evidence = ["glassmacs:macos-native-drop"]
+exposure = "Drag and drop can open the wrong file, trigger unintended remote access, duplicate native windows or rewrite literal input."
+layers = ["A", "D"]
+tests = ["ert:glassmacs-native-dropped-files-are-local-deduplicated-and-ordered", "ert:glassmacs-native-dropped-files-reject-mixed-remote-atomically", "ert:glassmacs-native-dropped-files-refuse-missing-and-directories", "ert:glassmacs-native-drag-drop-discovery-not-a-replacement-handler"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Explicit local-file opening fallback is tested; the actual Finder-to-Cocoa drag event and Pasteboard formats have not been tested on a physical Mac."
+manual = ["Drop two local files with Unicode and spaces in the names onto a packaged Glassmacs Cocoa frame; verify expected files open once, with unchanged existing buffers and exact file identity.", "Drop text into prose, R, ESS and minibuffer contexts while macOS smart punctuation and substitutions are enabled: source and commands remain literal and no unrequested editing occurs.", "Exercise drag cancellation, missing files, multiple native windows and document-in-progress restoration; verify no duplicate windows, remote connections or unintended changes."]
+
 
 [[check]]
 id = "QL-001"

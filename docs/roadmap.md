@@ -4,7 +4,7 @@
 > **Status:** Canonical  
 > **Owner:** Glassmacs maintainers  
 > **Effective date:** 2026-10-19  
-> **Last reviewed:** 2026-11-23  
+> **Last reviewed:** 2026-12-03  
 > **Coverage:** Delivery milestones, priorities, dependencies and acceptance criteria  
 > **Supersedes:** None
 
@@ -50,31 +50,60 @@ These are planned work packages, not claims of implementation or prerequisites f
 6. **Honest verification:** distinguish unit tests, Linux CI, macOS GUI checks and opt-in remote integration tests. Mark skipped tests and missing dependencies.
 7. **Shared execution infrastructure:** R, LaTeX, Quarto, Sweave and Shiny use common process/session/job/path/artifact facilities, with domain-specific adapters only where needed.
 
-## Next major campaign — native macOS integration without an IDE (decision 2026-12-02)
+## Native macOS integration — workstream IDs (source merged; acceptance pending)
 
-This campaign adds *platform integration*, not a competing editor or RStudio-like workspace. Preserve upstream-first architecture and keep unrelated app qualification work on draft #112.
+These IDs are unique across the Glassmacs roadmap. They identify **engineering
+capabilities**, not release milestones or proof of macOS GUI acceptance.
+The previous document reused M4–M6 for two different sets of features;
+the successor work is renamed **N4–N6** below. Historical PR titles and
+commit messages retain their original numbering for traceability.
 
-| Workstream | Deliverable | Verification gate |
-| --- | --- | --- |
-| M1 — Literal input and spelling | Audit native text substitutions/autocorrection, Flyspell, Cocoa text input, selection, paste and ESS/minibuffer behavior; explicit correction only; prose-only check highlighting optional and off by default | Automated checks plus physical Mac keyboard/IME, typing, paste, undo, R/ESS and mixed-document acceptance |
-| M2 — Share | Native macOS Share action for selected text, and for an **existing saved, unchanged local file**; user-invoked only; no silent staging/upload/save; clear unavailable/remote/dirty handling; optional system share sheet bridge | Emacs tests of scope/refusals and Swift/Cocoa tests; physical Finder/Share UI checks; document-content and privacy checks |
-| M3 — Services and Finder | System Services where supported, Finder reveal/open, document associations, recent files, Dock reopen, drag/drop and open-with | Physical Mac GUI tests; no duplicate frames or unrelated-profile changes |
-| M4 — Native printing/export | Review existing lpr-backed Print versus real macOS print UI; use upstream APIs and narrow adapters, with explicit choice of range/file and no silent conversion | Actual printer/PDF dialog acceptance, local/remote/modified buffer refusal tests |
-| M5 — Clipboard and accessibility | Plain-text paste fidelity, rich formatted copy only when explicitly requested, OS accessibility/keyboard focus, appearance and typography | Physical macOS accessibility, multi-window, shortcuts, VoiceOver/selection smoke |
-| M6 — Application polish | Menu capability/enablement semantics, safe preference persistence, native dialogs, open/reopen, Services availability and standard Emacs compatibility | Exact-head CI, packaged Cocoa tests and clean-profile verification |
+| ID | Capability | Source state in draft #112 | Still required before release |
+| --- | --- | --- | --- |
+| M1 — Literal input and spelling | Explicit correction policy and optional prose Flyspell; native Cocoa behavior partially implemented | Physical Mac checks of autocorrection, smart punctuation, IME, minibuffer, source and ESS literalness (SPELL-003/004, TEXT-001, KEY-001) |
+| M2 — Share | PR #146: selected text and existing unchanged local file sent to native helper | Confirm actual system Share UI, cancel, data scope, no disclosure, focus and helper lifecycle (SHARE-001) |
+| M3 — Finder and Services | PRs #147–148: reveal/open, Open With, Quick Look; upstream Services discovery | Physical Finder, Services, file selection and focus checks (QL-001, OPENWITH-001, SERVICES-001) |
+| M4 — Native Print/PDF | PR #147: explicit saved-local-PDF print panel; existing upstream print machinery preserved | Test system Print/PDF dialog and cancellation without document mutation |
+| M5 — Clipboard and accessibility | PRs #147/#151: literal copy/paste actions; no duplicate Cocoa clipboard/drag handler | Interapp Pasteboard, keyboard focus, VoiceOver, rich formats, international keyboard layouts (CLIP-001, A11Y-NATIVE-001) |
+| M6 — Application polish | PRs #123–151: context menus, reopen, Finder and menu improvements | Integrated native frame, menu, Dock/reopen, preferences and clean-profile GUI acceptance |
 
-**Implementation versus acceptance:** Native Share, Finder reveal/Open in Default App, literal clipboard actions and explicit saved-PDF printing are integrated at source level into draft #112. The next M3 slice adds explicit Quick Look and Open With selection, while exposing the *existing upstream Emacs* Services menu rather than registering a second service provider. Physical Cocoa acceptance, Services delivery, VoiceOver, signing, notarization and advertised-platform support remain separate unresolved gates. These source-level integrations do not turn #112 into a beta or make it eligible for publication.
+### Native follow-up slices (unique N-series identifiers)
 
-Start with M1 + M2, followed by M3. Iterate in small stacked draft PRs **on #112's integration branch**, not on main, while Copilot separately qualifies the frozen candidate. Preserve native physical acceptance, signing, licensing and release gates. Do not claim menu existence alone establishes a functioning macOS share sheet.
+| ID | Capability | Merged source PR | Validation boundary |
+| --- | --- | --- | --- |
+| N4 — System appearance | #149: opt-in macOS Light/Dark following, manually controlled Emacs themes by default | APPEAR-001: GUI theme changes, multi-frame consistency, third-party theme preservation |
+| N5 — Document lifecycle | #150: explicit saved local Rename/Move using visited-file identity and refusal/rollback guards | FILEMOVE-001: cross-volume, collisions, aliases, external modifications, multi-window behavior, recovery |
+| N6 — Native interaction discovery | #151: retain upstream Cocoa drag/drop and provide validated local-file open fallback | DROP-001: actual Finder drops, Unicode/multi-file transfer, normal Pasteboard and input behavior |
 
-## Mac-native follow-up stage M4–M6 (source development)
+The N-series is an **internal development taxonomy**. It does not rename
+existing acceptance IDs, versions, public releases or longstanding numbered
+project milestones. PRs #148–151 are merged into **draft #112**, not `main`.
+Native application behavior, remote R/SSH, Intel, signing, licensing and
+clean-machine release qualification remain distinct gates.
 
-The M3 system integration stage for Quick Look, explicit Open With, and upstream Services discovery was merged into **draft integration #112** as PR #148, subject to the already-defined physical Mac acceptance gates. Do not confuse merged source changes with a released app.
+### Pre-candidate hardening gates — no new product scope
 
-- **M4 appearance** (current stacked source PR): optional macOS light/dark following, manual-first defaults, user theme preservation, bounded monitoring and a native menu backed by ordinary Emacs Customize. The source behavior is distinct from real Cocoa multi-display/VoiceOver acceptance.
-- **M5 document lifecycle** (next): respect upstream `file-notify`, `revert-buffer`, `recentf`, `desktop` and existing Glassmacs recovery/session state. Add only missing user-invoked Finder rename/move operations with explicit modified-buffer refusal, conflict prevention, and multi-window alias updates. Avoid silently relocating a visited file or discarding edits.
-- **M6 interaction/automation** (subsequent): verify existing Cocoa drag/drop, Pasteboard, text services, and native menus before adding adapters. Preserve source literalness and existing Emacs keymaps. Prefer upstream solutions to new helper processes.
-- **Acceptance**: CI/Ert, reproducible packaged build, exact-head evidence and physically exercised dialogs, VoiceOver, non-English keyboards, appearance switching, and real document identity. No new subsystem is deemed complete based solely on static tests.
+1. **Exact-head baseline:** record success for `changes`, `emacs-batch`,
+   `macos-launcher` and **real** `ess-r-integration` on the same integration
+   SHA. A cancelled job is not a pass.
+2. **Window and file-integrity reconciliation:** compare older window-cycle
+   branches with merged #112 without replaying already integrated history.
+   Verify unsaved-document close/reopen, exact R-console identity, stale
+   Finder operations and rollback of local document moves.
+3. **Literal input:** test actual Cocoa spelling, automatic substitutions,
+   keyboard layouts and mixed source/ESS/minibuffer entry. Static Lisp
+   policy tests are not evidence of native behavior.
+4. **Candidate diagnostics and packaging:** make the self-check and packaged
+   acceptance artifacts reproducible and privacy safe, with exact commit,
+   supported architecture, dependencies and known limitations recorded.
+5. **Physical candidate:** only after a documented source freeze, build a
+   **private validation candidate**; record GUI/clean-machine outcomes against
+   its exact app. No implication of beta or signed/public distribution.
+
+Follow upstream GNU Emacs, ESS, TRAMP, `recentf`, `desktop.el` and
+existing Glassmacs adapters. No independent IDE workspace, replacement
+editor, silent text mutation, remote execution or new system Services
+provider should be introduced in this campaign.
 
 ## Milestone 1 — Initial foundation (merged; prototype)
 
