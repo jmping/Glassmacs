@@ -70,7 +70,7 @@
     (should (glassmacs-characters--unencodable-p ?é))
     (should-not (glassmacs-characters--unencodable-p ?a))
     (should (equal (glassmacs-characters--convert "café α" 'encoding)
-                   "cafe alpha"))
+                   "cafe α"))
     (setq buffer-file-coding-system 'utf-8-unix)
     (should-not (glassmacs-characters--unencodable-p ?漢))
     (should (equal (glassmacs-characters--convert "café α" 'encoding)
@@ -79,7 +79,9 @@
 (ert-deftest glassmacs-characters-unknowns-preserved-on-bulk-conversion ()
   (with-temp-buffer
     (should (equal (glassmacs-characters--convert "汉字 — test" 'ascii)
-                   "汉字 -- test"))))
+                   "汉字 -- test"))
+    (should (equal (glassmacs-characters--convert "Москва αβ —" 'ascii)
+                   "Москва αβ --"))))
 
 (ert-deftest glassmacs-characters-conversion-requires-approval ()
   (with-temp-buffer
