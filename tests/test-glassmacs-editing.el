@@ -34,12 +34,15 @@ must be displayed there, not merely current."
   "Typed text is inserted literally in prose, markup, code and consoles.
 Guards the policy that Glassmacs enables no automatic correction, smart
 punctuation, substitution or smart spacing by default."
-  (dolist (mode (append '(text-mode fundamental-mode emacs-lisp-mode prog-mode
-                                     comint-mode)
-                       ;; R source is the key code context when ESS exists.
-                       (and (fboundp 'ess-r-mode) '(ess-r-mode))))
-    (should (equal (glassmacs-editing-test--type mode)
-                   glassmacs-editing-test--literal-input)))
+  ;; The expressly requested Aquamacs R-specific assignment key is the
+  ;; sole intentional nonliteral typing exception; disabling it restores
+  ;; literal entry without changing other modes.
+  (let ((glassmacs-r-aquamacs-assignment-key nil))
+    (dolist (mode (append '(text-mode fundamental-mode emacs-lisp-mode prog-mode
+                                        comint-mode)
+                          (and (fboundp 'ess-r-mode) '(ess-r-mode))))
+      (should (equal (glassmacs-editing-test--type mode)
+                     glassmacs-editing-test--literal-input))))
   (should-not (bound-and-true-p electric-quote-mode))
   (should-not (bound-and-true-p abbrev-mode)))
 
