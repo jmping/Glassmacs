@@ -120,5 +120,83 @@ No source code is converted, printed, shared or staged silently."
                   :command (list helper "--pdf" file))
     (message "Requested the native macOS Print/PDF dialog")))
 
+
+(defun glassmacs-native--unchanged-local-file ()
+  "Return the saved, unchanged local file, refusing stale or dirty buffers.
+Never stat, open or refresh a TRAMP path."
+  (when (buffer-modified-p)
+    (user-error "Save changes explicitly before handing the file to macOS"))
+  (let ((file (glassmacs-native--local-file)))
+    (unless (verify-visited-file-modtime (current-buffer))
+      (user-error "The file changed on disk; reopen it first"))
+    file))
+
+(defun glassmacs-quick-look-document ()
+  "Preview the current saved local document using macOS Quick Look.
+Uses the system viewer, never an editor replacement.  Does not save,
+render, export or share Emacs text or remote/TRAMP contents."
+  (interactive)
+  (glassmacs-native--require-mac)
+  (let ((file (glassmacs-native--unchanged-local-file))
+        (qlmanage (or (executable-find "qlmanage")
+                      (and (file-executable-p "/usr/bin/qlmanage")
+                           "/usr/bin/qlmanage"))))
+    (unless qlmanage
+      (user-error "macOS Quick Look is not available"))
+    (make-process :name "glassmacs-quick-look"
+                  :buffer nil :noquery t
+                  :command (list qlmanage "-p" file))
+    (message "Requested macOS Quick Look for the saved document")))
+
+(defun glassmacs-native--application-path (path)
+  "Return absolute PATH only if it is a local macOS .app bundle.
+Applications are selected explicitly and must exist on this Mac.
+Refuse TRAMP paths and applications that are actually symlinks."
+  (unless (and (stringp path) (not (file-remote-p path))
+               (string-match-p "\\.app\\'"
+                               (directory-file-name path))
+               (file-directory-p path)
+               (not (file-symlink-p (directory-file-name path)))
+               (file-regular-p (expand-file-name "Contents/Info.plist" path)))
+    (user-error "Choose an existing local macOS application (.app)"))
+  (expand-file-name path))
+
+(defun glassmacs-open-with-application (application)
+  "Open the current saved local document in selected APPLICATION.
+This delegates to macOS LaunchServices and leaves the Emacs buffer
+untouched.  The app must be an existing .app bundle selected by the
+user; no project script, remote host or inferred application runs."
+  (interactive
+   (list (read-file-name "Choose macOS application (.app): "
+                         "/Applications/" nil t nil)))
+  (glassmacs-native--require-mac)
+  (let ((file (glassmacs-native--unchanged-local-file))
+        (app (glassmacs-native--application-path application)))
+    (glassmacs-native--run-open "-a" app file)))
+
+(defun glassmacs-macos-services-help ()
+  "Explain upstream GNU Emacs macOS Services and their availability.
+The Cocoa app menu Services item is provided by upstream Emacs.
+Do not register a duplicate Services provider or take over key maps."
+  (interactive)
+  (glassmacs-native--require-mac)
+  (let ((commands (and (featurep 'ns-win)
+                       (apropos-internal "\\`ns-service-" #'commandp))))
+    (with-help-window "*Glassmacs Services*"
+      (princ "macOS Services in Glassmacs\n\n")
+      (princ "Open the application menu > Services to use available system services.\n")
+      (princ "GNU Emacs already provides this Cocoa menu and its service commands;\n")
+      (princ "Glassmacs does not install a separate provider or rewrite your text.\n\n")
+      (princ (if (featurep 'ns-win)
+                 "Upstream Cocoa NS integration: loaded.\n"
+               "Upstream Cocoa NS integration: unavailable.\n"))
+      (princ (format "Available ns-service-* commands: %d\n"
+                     (length commands)))
+      (dolist (command commands)
+        (princ (format "  M-x %s\n" command)))
+      (princ "\nA service can change or transmit selected content only if\n")
+      (princ "you explicitly invoke that service; inspect its destination first.\n")
+      (princ "Service availability and accessibility require a physical Mac.\n"))))
+
 (provide 'glassmacs-native)
 ;;; glassmacs-native.el ends here

@@ -237,6 +237,11 @@ does not provide a native macOS print dialog."
         '(menu-item "Check Spelling While Typing" glassmacs-toggle-spell-checking
                     :button (:toggle . glassmacs-check-spelling-while-typing)
                     :help "Underline misspelled words in prose; never changes text"))
+      ;; Upstream Cocoa GNU Emacs already supplies its application Services
+      ;; menu.  Explain/discover it instead of adding a second provider.
+      (define-key glassmacs-menu [native-services-help]
+        '(menu-item "About macOS Services…" glassmacs-macos-services-help
+                    :help "Discover the upstream Emacs Services menu and commands"))
       (let ((share-menu (make-sparse-keymap "Share")))
         (define-key share-menu [selection]
           '(menu-item "Share Selected Text…" glassmacs-share-selection
@@ -300,6 +305,18 @@ does not provide a native macOS print dialog."
           '(menu-item "Open in Default App" glassmacs-open-in-default-app
                       :enable (and buffer-file-name (not (file-remote-p buffer-file-name))
                                    (not (buffer-modified-p)))))
+        (define-key file-menu [glassmacs-open-with]
+          '(menu-item "Open With Application…" glassmacs-open-with-application
+                      :enable (and buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Choose an installed .app for the unchanged saved file"))
+        (define-key file-menu [glassmacs-quick-look]
+          '(menu-item "Quick Look Saved Document…" glassmacs-quick-look-document
+                      :enable (and buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Preview an unchanged local file with macOS Quick Look"))
         (define-key file-menu [glassmacs-copy-path]
           '(menu-item "Copy File Path" glassmacs-copy-file-path
                       :enable (and buffer-file-name (not (file-remote-p buffer-file-name)))))
@@ -341,7 +358,8 @@ does not provide a native macOS print dialog."
       (when (keymapp file-menu)
         (glassmacs-menu-install-dynamic-keys
          file-menu '(glassmacs-reveal-in-finder glassmacs-print-document
-                     glassmacs-print-native glassmacs-open-default glassmacs-copy-path))))))
+                     glassmacs-print-native glassmacs-open-default glassmacs-open-with
+                     glassmacs-quick-look glassmacs-copy-path))))))
 
 (defun glassmacs--install-macos-menus-for-frame (&optional frame)
   "Install macOS menu entries when FRAME is graphical."
