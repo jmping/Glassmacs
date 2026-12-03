@@ -61,7 +61,9 @@ available explicitly.")
 (defun glassmacs-characters--unencodable-p (char)
   "Whether CHAR cannot be represented in the buffer target encoding.
 Cache by character and target encoding so multilingual documents remain fast."
-  (when-let ((coding (glassmacs-characters--target-coding)))
+  (when-let ((coding (and (> char 127) (glassmacs-characters--target-coding))))
+    ;; Plain ASCII is representable in the supported text encodings, even
+    ;; when find-coding-systems-string lists an ASCII-compatible alias.
     (unless (hash-table-p glassmacs-characters--encoding-cache)
       (setq glassmacs-characters--encoding-cache (make-hash-table :test 'equal)))
     (let* ((key (cons coding char))
@@ -304,7 +306,7 @@ Never discard unknown characters."
       (define-key menu [show-all]
         '(menu-item "Highlight All Non-ASCII Characters"
                     glassmacs-characters-toggle-show-all
-                    :button (:toggle glassmacs-characters-show-all)))
+                    :button (:toggle . glassmacs-characters-show-all)))
       (define-key menu [inspect] '(menu-item "Inspect Character"
                                             glassmacs-characters-inspect-at-point))
       (define-key menu [replace] '(menu-item "Replace with Plain Text"
