@@ -113,10 +113,13 @@ Cache by character and target encoding so multilingual documents remain fast."
   (save-excursion
     (save-restriction
       (widen)
-      (goto-char (point-min))
-      (let ((end (min (point-max) (+ (point-min)
-                                    (max 0 glassmacs-characters-max-scan))))
-            (warnings 0))
+      ;; For long analyses, review around the current editing point rather
+      ;; than silently ignoring characters after the first 200k bytes.
+      (let* ((limit (max 1 glassmacs-characters-max-scan))
+             (start (max (point-min) (- (point) (/ limit 2))))
+             (end (min (point-max) (+ start limit)))
+             (warnings 0))
+        (goto-char start)
         (while (and (< (point) end) (< warnings 200))
           (let ((ch (char-after)) (pos (point)))
             (when (and ch (or (> ch 127)
@@ -134,7 +137,7 @@ Cache by character and target encoding so multilingual documents remain fast."
     (message "Character review: %d warning(s)%s"
              (length glassmacs-characters--overlays)
              (if (> (buffer-size) glassmacs-characters-max-scan)
-                 " (scan length limited)" ""))))
+                 " (review window centered near point)" ""))))
 
 (defun glassmacs-characters--rescan-buffer (buffer)
   (when (buffer-live-p buffer)
