@@ -265,7 +265,7 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 
 - Evidence: [Aquamacs #235](https://github.com/aquamacs-emacs/aquamacs-emacs/issues/235)
 - Layers: A (batch), D (manual)
-- Tests: `ert:glassmacs-spelling-highlights-but-never-changes-typed-text`, `ert:glassmacs-spelling-document-check-accepts-skipped-words-for-session-only`
+- Tests: `ert:glassmacs-spelling-highlights-but-never-changes-typed-text`, `ert:glassmacs-spelling-review-protects-occurrences-not-word-types`
 - Manual: see [checklist](macos-acceptance-checklist.md#spell-002)
 
 ## SPELL-003
@@ -274,7 +274,7 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 
 - Evidence: `policy:literal-text-entry`
 - Layers: A (batch), D (manual)
-- Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-opt-in`
+- Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-can-be-disabled`
 - Manual: see [checklist](macos-acceptance-checklist.md#spell-003)
 
 ## REVERT-001
@@ -569,7 +569,7 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 
 - Evidence: `policy:literal-text-entry`
 - Layers: A (batch), D (manual)
-- Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-opt-in`, `ert:glassmacs-spelling-document-check-accepts-skipped-words-for-session-only`
+- Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-can-be-disabled`, `ert:glassmacs-spelling-review-protects-occurrences-not-word-types`
 - Not fully automated because: Cocoa text input, input methods and system substitution settings cannot be certified by batch tests.
 - Manual: see [checklist](macos-acceptance-checklist.md#spell-004)
 
