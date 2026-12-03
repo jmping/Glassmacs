@@ -4,7 +4,7 @@
 > **Status:** Canonical  
 > **Owner:** Glassmacs maintainers  
 > **Effective date:** 2026-10-29  
-> **Last reviewed:** 2026-12-02  
+> **Last reviewed:** 2026-12-03  
 > **Coverage:** Layer D checks that need a person, a physical Mac or a clean machine  
 > **Supersedes:** None
 
@@ -201,7 +201,9 @@ Before starting: install the app in /Applications on the Mac under test, and run
 
 **Light and dark appearance changes** (P2). Result: **NOT RUN**
 
-- [ ] Switch System Settings > Appearance between Light and Dark while Glassmacs runs: windows stay readable (following the change is not yet implemented).
+- [ ] With manual policy, change macOS Light/Dark and verify Glassmacs retains the selected Emacs theme; with system policy opt-in, verify Glassmacs light/dark changes in a live Cocoa frame.
+- [ ] Use a third-party Emacs theme, two graphical frames, a non-English keyboard and an alternate display; verify no automatic theme replacement, text mutation, focus loss or redraw problems.
+- [ ] Disable system following and restart: timer stops and user-selected preferences persist.
 
 ## SEC-001
 
@@ -245,6 +247,23 @@ Before starting: install the app in /Applications on the Mac under test, and run
 - [ ] Type, paste and complete misspelled R commands and symbols, Emacs Lisp, minibuffer commands, shell/ESS input and Quarto/Sweave code; verify exact literal text, including smart quotes and punctuation.
 - [ ] Check that spell suggestions, prose highlighting and contextual spelling never rewrite text without explicit selection, create abbrevs or override completion bindings.
 - [ ] Exercise real macOS spell-check, text replacement, keyboard profiles and undo on a physical Mac.
+
+## FILEMOVE-001
+
+**Rename or move a saved local document without losing data** (P0). Result: **NOT RUN**
+
+- [ ] Using two Emacs windows on the same saved .R file, rename it in its current directory and verify the buffer identity, file state, frame presentation and recentf entry remain valid.
+- [ ] Move an unchanged saved file within one volume and between different volumes (including a removable volume), then edit/save and reopen in Finder; verify exactly one canonical file and no document loss.
+- [ ] Attempt destination conflicts, symlink aliases, external file replacement, modified source buffers, cross-volume error and filesystem-denied moves: reject safely without overwriting or losing source data.
+- [ ] If any operation reports a failed rollback or uncertain state, preserve files and report exact original/destination paths without performing a second automatic move.
+
+## DROP-001
+
+**Native Finder file drop keeps literal paths and existing Cocoa ownership** (P1). Result: **NOT RUN**
+
+- [ ] Drop two local files with Unicode and spaces in the names onto a packaged Glassmacs Cocoa frame; verify expected files open once, with unchanged existing buffers and exact file identity.
+- [ ] Drop text into prose, R, ESS and minibuffer contexts while macOS smart punctuation and substitutions are enabled: source and commands remain literal and no unrequested editing occurs.
+- [ ] Exercise drag cancellation, missing files, multiple native windows and document-in-progress restoration; verify no duplicate windows, remote connections or unintended changes.
 
 ## QL-001
 
