@@ -18,7 +18,6 @@ Layers: **A** batch tests (`./scripts/test`), **B** static checks of the package
 Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acceptance-matrix outcomes results.json` maps them onto these IDs. GitHub CI does not run GUI acceptance.
 
 
-
 | ID | Check | Sev. | Evidence | Layers | Implemented | Automated | Packaged app | Clean machine |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [DIST-001](#dist-001) | Bundled native libraries resolve inside the app | P0 | [Aquamacs #243](https://github.com/aquamacs-emacs/aquamacs-emacs/issues/243) | B | yes | yes | ci | NOT RUN |
