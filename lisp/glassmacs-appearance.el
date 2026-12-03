@@ -110,7 +110,7 @@ normally denotes Light appearance.  Other errors preserve the theme."
                           (file-error nil))))
             (cond
              ((eq status 0)
-              (if (string-match-p "Dark" (buffer-string))
+              (if (string-match-p "\\bDark\\b" (buffer-string))
                   'dark 'light))
              ((and (eq status 1)
                    (string-match-p
