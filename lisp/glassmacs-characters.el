@@ -11,7 +11,7 @@
   "Limit per-pass scan length for responsive editing."
   :type 'integer :group 'glassmacs-characters)
 (defface glassmacs-characters-warning
-  '((t (:underline (:style dashes :color "#4389bd"))))
+  '((t (:underline (:style wave :color "#4389bd"))))
   "Nonmutating diagnostic underline." :group 'glassmacs-characters)
 (defconst glassmacs-characters--mapping
   '((?“ . "\"") (?” . "\"") (?‘ . "'") (?’ . "'")
