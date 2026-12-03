@@ -11,6 +11,12 @@
 > **Verification note (2026-11-06):** This document describes its subject area, not a current PR integration queue. For implementation and acceptance evidence consult the [acceptance matrix](acceptance-matrix.md); native macOS GUI acceptance is local, not a GitHub CI gate. Historical milestones and dated claims below should not be interpreted as current release certification.
 
 
+## Appearance follows macOS by explicit opt-in (M4; source implementation)
+
+Glassmacs has two native-friendly themes already. The new **Glassmacs → Appearance** menu allows **Preserve Current Emacs Theme** (default), **Follow macOS Appearance**, **Glassmacs Light**, and **Glassmacs Dark**. System following reads macOS' `AppleInterfaceStyle` global preference using `/usr/bin/defaults` without a shell and polls only when the user opted in on graphical macOS. It does not silently replace a user-installed theme; any enabled third-party theme blocks automatic switching. Manual mode stops polling without changing the current theme. Users can also change `glassmacs-appearance-policy` through Emacs Customize, so configuration remains ordinary Emacs Lisp.
+
+The current source uses a best-effort periodic preference read; rapid appearance changes and mixed-appearance multi-display setups require real Cocoa acceptance. Automatic theme refresh must not affect buffer contents, keymaps, terminal frames, code syntax, selection, spell checking or user preferences. Test switching light/dark in macOS System Settings, custom themes, multiple graphical frames, background/foreground, cold startup with custom.el, and stopping/restarting monitoring. No permission prompt or network access is required.
+
 ## Quick Look, Open With, and upstream macOS Services (experimental)
 
 The File menu also provides **Quick Look Saved Document…** (the system Quick Look viewer) and **Open With Application…** (choose an installed `.app` using standard Emacs file selection, then ask LaunchServices to open the saved document). These commands use the existing local file on disk. They do not save dirty buffers, access TRAMP paths, infer an R execution host, export a document, alter editor keymaps, or run shell text supplied by the document. A file that changed on disk is refused until revisited. System Quick Look and LaunchServices delivery remain **unverified on physical macOS**, despite passing CI command/argument tests.
