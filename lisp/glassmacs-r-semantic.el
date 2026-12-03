@@ -105,6 +105,36 @@ No query or execution is performed by this function."
        (= (buffer-chars-modified-tick)
           (plist-get glassmacs-r-semantic--snapshot :tick))))
 
+(defun glassmacs-r-semantic-report (process references)
+  "Display verified REFERENCES without editing source or querying R.
+Each reference supplies :start :end :name :scope :columns :definitions.
+The producer must establish scope and source spans, not guess from text.
+Reject stale evidence and invalid spans."
+  (mapc #'delete-overlay glassmacs-r-semantic--overlays)
+  (setq glassmacs-r-semantic--overlays nil)
+  (when (glassmacs-r-semantic-current-p process)
+    (dolist (ref references)
+      (let ((start (plist-get ref :start)) (end (plist-get ref :end))
+            (name (plist-get ref :name)))
+        (when (and (integerp start) (integerp end)
+                   (<= (point-min) start) (< start end) (<= end (point-max))
+                   (equal name (buffer-substring-no-properties start end)))
+          (let ((result (glassmacs-r-semantic-resolve
+                         name (plist-get glassmacs-r-semantic--snapshot :objects)
+                         (plist-get ref :columns) (plist-get ref :definitions)
+                         (plist-get ref :scope))))
+            (when result
+              (let* ((shadow (eq (plist-get result :kind) 'shadow))
+                     (overlay (make-overlay start end nil t nil)))
+                (overlay-put overlay 'face (if shadow 'glassmacs-r-semantic-shadow
+                                            'glassmacs-r-semantic-typo))
+                (overlay-put overlay 'help-echo
+                             (if shadow
+                                 (format "%s: column takes precedence over enclosing binding" name)
+                               (format "Possible identifier typo: %s" (plist-get result :suggestion))))
+                (overlay-put overlay 'evaporate t)
+                (push overlay glassmacs-r-semantic--overlays)))))))))
+
 (defun glassmacs-r-semantic-toggle-typos ()
   "Toggle possible identifier typos in this buffer."
   (interactive)
