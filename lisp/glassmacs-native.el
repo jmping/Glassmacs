@@ -198,5 +198,48 @@ Do not register a duplicate Services provider or take over key maps."
       (princ "you explicitly invoke that service; inspect its destination first.\n")
       (princ "Service availability and accessibility require a physical Mac.\n"))))
 
+
+(defun glassmacs-native-open-dropped-files (files)
+  "Open FILES provided by the system in ordinary Emacs buffers.
+This explicit command is also available to users receiving file paths
+from Finder; it does not register a new Cocoa drag handler or modify
+existing Emacs mouse bindings.  Refuse remote paths to avoid silently
+starting SSH connections.  Deduplicate paths without reordering them."
+  (interactive (list (list (read-file-name "Open dropped local file: "))))
+  (unless (and (listp files) files
+               (cl-every #'stringp files))
+    (user-error "Select one or more existing local files"))
+  (let ((seen (make-hash-table :test 'equal))
+        (safe nil))
+    ;; Validate *all* files before opening any.  A mixed local/remote
+    ;; drag must never partially open the local half then contact TRAMP.
+    (dolist (file files)
+      (when (or (file-remote-p file)
+                (not (file-regular-p file)))
+        (user-error "Dropped paths must be existing local regular files"))
+      (let ((expanded (expand-file-name file)))
+        (unless (gethash expanded seen)
+          (puthash expanded t seen)
+          (push expanded safe))))
+    (dolist (file (nreverse safe))
+      (find-file file))))
+
+(defun glassmacs-native-drag-drop-help ()
+  "Describe built-in Cocoa Emacs drag/drop and clipboard behavior.
+This is discovery, not a second text transformation or event system."
+  (interactive)
+  (with-help-window "*Glassmacs Drag and Drop*"
+    (princ "Drag & Drop and Pasteboard in Glassmacs\n\n")
+    (princ "GNU Emacs's Cocoa backend handles native Finder file drops.\n")
+    (princ "Files open as ordinary Emacs buffers and remain user-editable.\n")
+    (princ "Use M-x glassmacs-native-open-dropped-files for an explicit\n")
+    (princ "one-file fallback when macOS file-drop routing is unavailable.\n")
+    (princ "This command never opens remote/TRAMP paths.\n\n")
+    (princ "File > Share, Edit > Copy as Plain Text and Paste as Plain\n")
+    (princ "Text are user-invoked. Glassmacs never enables automatic\n")
+    (princ "spelling correction or smart punctuation in code or commands.\n")
+    (princ "Physical Cocoa drag, multi-file drops, text drops and\n")
+    (princ "cross-application Pasteboard formats remain manual gates.\n")))
+
 (provide 'glassmacs-native)
 ;;; glassmacs-native.el ends here
