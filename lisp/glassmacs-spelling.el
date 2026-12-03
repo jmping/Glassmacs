@@ -146,10 +146,29 @@ Return the program, or nil when none is installed."
   (message "Check spelling while typing: %s"
            (if glassmacs-check-spelling-while-typing "on" "off")))
 
+(defun glassmacs-spelling--protected-position-p (position)
+  "Return non-nil for a protected code position, irrespective of word shape."
+  (or (glassmacs-spelling--code-face-p position)
+      (and (fboundp 'glassmacs-chunks-code-position-p)
+           (glassmacs-chunks-code-position-p position))))
+
+(defun glassmacs-spelling--review-word-allowed-p (start end)
+  "Check a complete word span and the major mode's own predicate."
+  (and (not (glassmacs-spelling-skip-word-p start end))
+       (not (cl-loop for pos from start below end
+                     thereis (glassmacs-spelling--protected-position-p pos)))
+       (let ((predicate (if (eq flyspell-generic-check-word-predicate
+                                #'glassmacs-spelling--flyspell-predicate)
+                            glassmacs-spelling--mode-predicate
+                          flyspell-generic-check-word-predicate)))
+         (or (not (functionp predicate))
+             (save-excursion (goto-char end)
+                             (save-match-data (funcall predicate)))))))
+
 (defun glassmacs-check-spelling ()
-  "Check the spelling of the region or the whole document interactively.
-Each misspelled word is shown with suggestions; nothing changes unless
-you pick a replacement."
+  "Review eligible prose words in the region or document, without editing code.
+Use upstream interactive word correction, not document-wide replacement.
+Protected occurrences do not exempt identical words elsewhere."
   (interactive)
   (when (or (eq glassmacs-spelling-buffer-policy 'off)
             (minibufferp) buffer-read-only
@@ -157,16 +176,35 @@ you pick a replacement."
     (user-error "Spelling is disabled or unsafe in this buffer"))
   (glassmacs-spelling--require-program)
   (require 'ispell)
+  (require 'flyspell)
   (when glassmacs-spelling-skip-r-names
     (ignore-errors (glassmacs-spelling-refresh-r-names t)))
-  (let* ((start (if (use-region-p) (region-beginning) (point-min)))
-         (end (if (use-region-p) (region-end) (point-max)))
-         ;; Session-only: ispell accepts these words for this check and
-         ;; nothing is written to the document or a dictionary.
-         (ispell-buffer-session-localwords
-          (append (glassmacs-spelling--skipped-words start end)
-                  ispell-buffer-session-localwords)))
-    (ispell-region start end)))
+  (let ((start (if (use-region-p) (region-beginning) (point-min)))
+        (limit (copy-marker (if (use-region-p) (region-end) (point-max)) t))
+        (flyspell-abbrev-p nil))
+    (unwind-protect
+        (save-excursion
+          (goto-char start)
+          (when (and (> (point) (point-min))
+                     (looking-at-p "[[:alpha:]]")
+                     (save-excursion (backward-char) (looking-at-p "[[:alpha:]]")))
+            (skip-chars-forward "[:alpha:]" limit))
+          (while (re-search-forward "[[:alpha:]]+" limit t)
+            (let* ((from (match-beginning 0))
+                   (to (match-end 0))
+                   (next (copy-marker to t)))
+              (unwind-protect
+                  (when (and (not (and (= to limit) (looking-at-p "[[:alpha:]]")))
+                             (glassmacs-spelling--review-word-allowed-p from to))
+                    ;; Narrow to this exact occurrence: even an upstream
+                    ;; replace-all action cannot reach protected siblings.
+                    (save-restriction
+                      (narrow-to-region from to)
+                      (goto-char (point-min))
+                      (ispell-word)))
+                (goto-char next)
+                (set-marker next nil)))))
+      (set-marker limit nil))))
 
 ;;; Words that are not prose
 ;;
@@ -174,8 +212,7 @@ you pick a replacement."
 ;; not misspellings.  They are skipped by checking, never added to a file:
 ;; flyspell asks a buffer-local predicate before checking each word, which
 ;; Glassmacs chains after the mode's own predicate (which already skips,
-;; for example, Markdown code), and an explicit document check passes the
-;; skipped words to ispell as session-only accepted words.
+;; for example, Markdown code), and explicit review checks eligible occurrences individually.
 
 (defcustom glassmacs-spelling-skip-code t
   "Whether spell checking skips code.
