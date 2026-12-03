@@ -55,6 +55,125 @@
         (disable-theme enabled)))
     (enable-theme theme)))
 
+;; System appearance is optional and reads only Apple's appearance setting.
+;; Keep Emacs' theme customization authoritative unless the user explicitly
+;; selects the system-following mode.  Automatic switches never replace a
+;; user-selected third-party theme.
+(defgroup glassmacs-appearance nil
+  "Optional integration with macOS system appearance."
+  :group 'glassmacs)
+
+(defcustom glassmacs-appearance-policy 'manual
+  "How Glassmacs follows the macOS Light/Dark appearance.
+`manual' leaves all themes alone.  `system' follows macOS using the
+built-in Glassmacs themes only when no other theme is active.  `light'
+and `dark' select a specific Glassmacs theme.  System appearance
+detection is graphical-macOS-only and never changes source text."
+  :type '(choice (const :tag "Manual (preserve Emacs themes)" manual)
+                 (const :tag "Follow macOS appearance" system)
+                 (const :tag "Glassmacs Light" light)
+                 (const :tag "Glassmacs Dark" dark))
+  :group 'glassmacs-appearance)
+
+(defcustom glassmacs-appearance-poll-interval 15
+  "Seconds between system appearance checks while following macOS.
+Set to zero to disable polling; appearance can still be refreshed
+explicitly with `glassmacs-appearance-refresh'."
+  :type '(choice (const :tag "No automatic checks" 0)
+                 (integer :tag "Seconds" 1 3600))
+  :group 'glassmacs-appearance)
+
+(defvar glassmacs-appearance--timer nil
+  "Timer for following appearance changes, or nil.")
+(defvar glassmacs-appearance--last-variant nil
+  "Most recently observed system appearance.")
+
+(defun glassmacs-appearance--mac-gui-p ()
+  "Whether this is a graphical macOS Emacs frame."
+  (and (eq system-type 'darwin) (display-graphic-p)))
+
+(defun glassmacs-appearance--system-variant ()
+  "Return `dark', `light' or nil using macOS' global preference.
+Calls the system `defaults' tool without a shell.  A missing value
+normally denotes Light appearance.  Other errors preserve the theme."
+  (when (glassmacs-appearance--mac-gui-p)
+    (let ((program (or (and (file-executable-p "/usr/bin/defaults")
+                            "/usr/bin/defaults")
+                       (executable-find "defaults"))))
+      (when program
+        (with-temp-buffer
+          (let ((status (condition-case nil
+                            (call-process program nil (current-buffer) nil
+                                          "read" "-g" "AppleInterfaceStyle")
+                          (file-error nil))))
+            (cond
+             ((eq status 0)
+              (if (string-match-p "\\bDark\\b" (buffer-string))
+                  'dark nil))
+             ((and (eq status 1)
+                   (string-match-p
+                    "does not exist\\|not found\\|not found"
+                    (downcase (buffer-string))))
+              'light)
+             (t nil))))))))
+
+(defun glassmacs-appearance--glassmacs-themes-only-p ()
+  "Whether theme switching would leave custom third-party themes intact."
+  (cl-every (lambda (theme)
+              (memq theme '(glassmacs-light glassmacs-dark)))
+            custom-enabled-themes))
+
+(defun glassmacs-appearance-refresh ()
+  "Apply the chosen appearance policy when it is safe to do so.
+Return a theme variant when set, or nil if no action was taken."
+  (interactive)
+  (let ((variant (pcase glassmacs-appearance-policy
+                   ('light 'light)
+                   ('dark 'dark)
+                   ('system (glassmacs-appearance--system-variant))
+                   (_ nil))))
+    (when (and variant
+               (glassmacs-appearance--glassmacs-themes-only-p))
+      (let ((theme (intern (format "glassmacs-%s" variant))))
+        (unless (and (memq theme custom-enabled-themes)
+                     (= (length custom-enabled-themes) 1))
+          (glassmacs-load-theme variant)))
+      (setq glassmacs-appearance--last-variant variant)
+      variant)))
+
+(defun glassmacs-appearance-stop ()
+  "Stop monitoring macOS appearance without changing the current theme."
+  (interactive)
+  (when (timerp glassmacs-appearance--timer)
+    (cancel-timer glassmacs-appearance--timer))
+  (setq glassmacs-appearance--timer nil))
+
+(defun glassmacs-appearance-initialize ()
+  "Enable the explicitly selected appearance behavior, if appropriate."
+  (glassmacs-appearance-stop)
+  (unless (eq glassmacs-appearance-policy 'manual)
+    (glassmacs-appearance-refresh)
+    (when (and (eq glassmacs-appearance-policy 'system)
+               (glassmacs-appearance--mac-gui-p)
+               (> glassmacs-appearance-poll-interval 0))
+      (setq glassmacs-appearance--timer
+            (run-with-timer glassmacs-appearance-poll-interval
+                            glassmacs-appearance-poll-interval
+                            #'glassmacs-appearance-refresh)))))
+
+(defun glassmacs-appearance-set-policy (policy)
+  "Select appearance POLICY and refresh without overriding third-party themes."
+  (interactive
+   (list (intern (completing-read
+                  "Appearance policy: "
+                  '("manual" "system" "light" "dark")
+                  nil t nil nil (symbol-name glassmacs-appearance-policy)))))
+  (unless (memq policy '(manual system light dark))
+    (user-error "Unsupported appearance policy %s" policy))
+  (setq glassmacs-appearance-policy policy)
+  (glassmacs-appearance-initialize)
+  (message "Glassmacs appearance: %s" policy))
+
 (defgroup glassmacs-window-chrome nil
   "Subtle spacing around native Glassmacs document windows."
   :group 'faces)
