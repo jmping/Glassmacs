@@ -11,7 +11,6 @@
 <!-- Generated from acceptance/matrix.toml by scripts/acceptance-matrix render; edit the matrix, not this file. -->
 
 
-
 Statuses are kept apart on purpose. **Implemented** means the behavior exists; **automated** means tests check it; **packaged app** says whether automated checks run against the built Glassmacs.app in CI (`ci`) or not at all (`NOT RUN`); **clean machine** records a dated manual run on a fresh Mac, and is `NOT RUN` until someone records one. A green batch run is never GUI acceptance.
 
 Layers: **A** batch tests (`./scripts/test`), **B** static checks of the packaged app (`scripts/validate-macos-app`), **C** GUI scenarios on a local Mac (`scripts/macos-gui-acceptance`), **D** manual ([checklist](macos-acceptance-checklist.md)). In a running Glassmacs, `M-x glassmacs-self-check` runs the in-app subset.
