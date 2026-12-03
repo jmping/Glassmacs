@@ -21,11 +21,20 @@
     (?\u00a0 . " ") (?\u2007 . " ") (?\u202f . " ")
     (?\u200b . "") (?\u200c . "") (?\u200d . "") (?\ufeff . "")
     (?\u2060 . "") (?\u00ad . "")
+    (?\u202a . "") (?\u202b . "") (?\u202c . "")
+    (?\u202d . "") (?\u202e . "")
+    (?\u2066 . "") (?\u2067 . "") (?\u2068 . "") (?\u2069 . "")
     (?α . "alpha") (?β . "beta") (?γ . "gamma")
     (?а . "a") (?е . "e") (?о . "o") (?р . "p"))
   "Possible plain text equivalents, never automatic corrections.")
 (defconst glassmacs-characters--hidden
-  '(?\u200b ?\u200c ?\u200d ?\ufeff ?\u2060 ?\u00ad))
+  '(?\u200b ?\u200c ?\u200d ?\ufeff ?\u2060 ?\u00ad
+    ?\u202a ?\u202b ?\u202c ?\u202d ?\u202e
+    ?\u2066 ?\u2067 ?\u2068 ?\u2069))
+(defconst glassmacs-characters--unsafe-ascii-controls
+  '(0 1 2 3 4 5 6 7 8 11 12 14 15 16 17 18 19 20 21 22
+    23 24 25 26 27 28 29 30 31 127)
+  "ASCII control characters except standard tab, LF and CR.")
 (defconst glassmacs-characters--odd-spaces
   '(?\u00a0 ?\u2007 ?\u202f))
 (defconst glassmacs-characters--r-operators
@@ -70,7 +79,10 @@ Cache by character and target encoding so multilingual documents remain fast."
 (defun glassmacs-characters--problem (ch pos)
   "Return warning reason or nil, respecting valid multilingual prose."
   (cond
+   ((memq ch glassmacs-characters--unsafe-ascii-controls)
+    "Unexpected ASCII control character")
    ((memq ch glassmacs-characters--hidden) "Invisible Unicode character")
+   ((= ch #xfffd) "Unicode replacement character: source may be damaged")
    ((memq ch glassmacs-characters--odd-spaces) "Nonstandard whitespace")
    ((glassmacs-characters--unencodable-p ch)
     (format "Not representable in %s" buffer-file-coding-system))
@@ -103,7 +115,8 @@ Cache by character and target encoding so multilingual documents remain fast."
             (warnings 0))
         (while (and (< (point) end) (< warnings 200))
           (let ((ch (char-after)) (pos (point)))
-            (when (and ch (> ch 127))
+            (when (and ch (or (> ch 127)
+                              (memq ch glassmacs-characters--unsafe-ascii-controls)))
               (when-let ((reason (glassmacs-characters--problem ch pos)))
                 (let ((overlay (make-overlay pos (1+ pos) nil t nil)))
                   (overlay-put overlay 'face 'glassmacs-characters-warning)
