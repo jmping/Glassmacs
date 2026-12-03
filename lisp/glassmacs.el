@@ -46,6 +46,7 @@
 (when (file-readable-p custom-file)
   (load custom-file nil 'nomessage))
 ;; After custom.el, so the user's environment preferences apply.
+(glassmacs-appearance-initialize)
 (glassmacs-environment-initialize)
 (glassmacs-editing-apply)
 ;; Use the familiar macOS insertion caret unless the user customized it.
