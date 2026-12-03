@@ -19,6 +19,7 @@
 (require 'glassmacs-spelling)
 (require 'glassmacs-sharing)
 (require 'glassmacs-native)
+(require 'glassmacs-file-lifecycle)
 (require 'glassmacs-workspace)
 (require 'glassmacs-frames)
 (require 'glassmacs-macos)
