@@ -3,6 +3,7 @@
 (require 'cl-lib)
 (require 'glassmacs-frames)
 (require 'glassmacs-native)
+(require 'glassmacs-file-lifecycle)
 
 (defvar glassmacs--hidden-final-frame nil
   "The final macOS graphical frame hidden to keep Glassmacs running.")
@@ -308,6 +309,18 @@ does not provide a native macOS print dialog."
                     :button (:toggle . glassmacs-right-option-types-characters)))
       (define-key global-map [menu-bar glassmacs] glassmacs-menu)
       (when (keymapp file-menu)
+        (define-key file-menu [glassmacs-rename-document]
+          '(menu-item "Rename Saved Document…" glassmacs-file-lifecycle-rename
+                      :enable (and buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Rename local saved document without replacing another file"))
+        (define-key file-menu [glassmacs-move-document]
+          '(menu-item "Move Saved Document…" glassmacs-file-lifecycle-move
+                      :enable (and buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Move the visited file without overwriting or saving edits"))
         (define-key file-menu [glassmacs-reveal-in-finder]
           '(menu-item "Reveal in Finder" glassmacs-reveal-in-finder
                       :enable (and buffer-file-name
@@ -374,7 +387,8 @@ does not provide a native macOS print dialog."
        window-menu '(glassmacs-new-window glassmacs-focus-open-document))
       (when (keymapp file-menu)
         (glassmacs-menu-install-dynamic-keys
-         file-menu '(glassmacs-reveal-in-finder glassmacs-print-document
+         file-menu '(glassmacs-rename-document glassmacs-move-document
+                     glassmacs-reveal-in-finder glassmacs-print-document
                      glassmacs-print-native glassmacs-open-default glassmacs-open-with
                      glassmacs-quick-look glassmacs-copy-path))))))
 
