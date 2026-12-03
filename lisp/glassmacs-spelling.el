@@ -42,6 +42,47 @@ This only highlights words; it never changes text.  It applies to
   :set #'glassmacs-spelling--set-while-typing
   :group 'glassmacs-spelling)
 
+(defvar-local glassmacs-spelling-buffer-policy 'inherit
+  "Buffer override: inherit, on or off.  Never saved to preferences.")
+(put 'glassmacs-spelling-buffer-policy 'permanent-local t)
+
+(defun glassmacs-spelling--prose-p ()
+  "Whether Glassmacs may enable checking in this buffer."
+  (and (derived-mode-p 'text-mode)
+       (not (or (minibufferp) buffer-read-only
+                (derived-mode-p 'prog-mode 'comint-mode 'special-mode)))))
+
+(defun glassmacs-spelling-buffer-enabled-p ()
+  "Return effective check-while-typing preference for this buffer."
+  (and (glassmacs-spelling--prose-p)
+       (pcase glassmacs-spelling-buffer-policy
+         ('off nil) ('on t) (_ glassmacs-check-spelling-while-typing))))
+
+(defun glassmacs-spelling--apply-buffer ()
+  "Apply current buffer policy without altering global preferences."
+  (if (glassmacs-spelling-buffer-enabled-p)
+      (glassmacs-spelling--maybe-enable)
+    (when (bound-and-true-p flyspell-mode)
+      (flyspell-mode -1))))
+
+(defun glassmacs-toggle-buffer-spelling ()
+  "Toggle checking in this buffer only."
+  (interactive)
+  (unless (glassmacs-spelling--prose-p)
+    (user-error "Glassmacs spelling is available in editable prose buffers"))
+  (let ((enable (not (or (bound-and-true-p flyspell-mode)
+                         (glassmacs-spelling-buffer-enabled-p)))))
+    (when enable (glassmacs-spelling--require-program))
+    (setq glassmacs-spelling-buffer-policy (if enable 'on 'off))
+    (glassmacs-spelling--apply-buffer)
+    (message "Spelling in this buffer: %s" (if enable "on" "off"))))
+
+(defun glassmacs-reset-buffer-spelling ()
+  "Restore the global spelling preference in this buffer."
+  (interactive)
+  (setq glassmacs-spelling-buffer-policy 'inherit)
+  (glassmacs-spelling--apply-buffer))
+
 (defvar ispell-program-name)
 (defvar flyspell-mode-map)
 
@@ -77,8 +118,7 @@ Return the program, or nil when none is installed."
 
 (defun glassmacs-spelling--maybe-enable ()
   "Turn on check-only spell checking in this prose buffer when enabled."
-  (when (and glassmacs-check-spelling-while-typing
-             (derived-mode-p 'text-mode)
+  (when (and (glassmacs-spelling-buffer-enabled-p)
              (glassmacs-spelling-program))
     (flyspell-mode 1)))
 
@@ -89,10 +129,7 @@ Return the program, or nil when none is installed."
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
       (when (derived-mode-p 'text-mode)
-        (if glassmacs-check-spelling-while-typing
-            (glassmacs-spelling--maybe-enable)
-          (when (bound-and-true-p flyspell-mode)
-            (flyspell-mode -1)))))))
+        (glassmacs-spelling--apply-buffer)))))
 
 (defun glassmacs-spelling--require-program ()
   "Return the configured checker or explain how to install one."
@@ -114,10 +151,14 @@ Return the program, or nil when none is installed."
 Each misspelled word is shown with suggestions; nothing changes unless
 you pick a replacement."
   (interactive)
+  (when (or (eq glassmacs-spelling-buffer-policy 'off)
+            (minibufferp) buffer-read-only
+            (derived-mode-p 'prog-mode 'comint-mode 'special-mode))
+    (user-error "Spelling is disabled or unsafe in this buffer"))
   (glassmacs-spelling--require-program)
   (require 'ispell)
   (when glassmacs-spelling-skip-r-names
-    (glassmacs-spelling-refresh-r-names t))
+    (ignore-errors (glassmacs-spelling-refresh-r-names t)))
   (let* ((start (if (use-region-p) (region-beginning) (point-min)))
          (end (if (use-region-p) (region-end) (point-max)))
          ;; Session-only: ispell accepts these words for this check and
@@ -182,8 +223,21 @@ Emacs function names, so this mainly helps when writing about Emacs."
 (defvar flyspell-generic-check-word-predicate)
 (defvar ispell-buffer-session-localwords)
 
-(defvar glassmacs-spelling--r-names nil
+(defvar-local glassmacs-spelling--r-names nil
   "Hash table of R names read from a session, or nil before the first read.")
+
+(defvar-local glassmacs-spelling--r-process nil
+  "Exact process incarnation owning this buffer's name cache.")
+
+(defun glassmacs-spelling--invalidate-r-names ()
+  "Drop names when the target process changes or disappears."
+  (when glassmacs-spelling--r-process
+    (let* ((session (glassmacs-spelling--r-session))
+           (process (and session (glassmacs-session-process session))))
+      (unless (and (eq process glassmacs-spelling--r-process)
+                   (process-live-p process))
+        (setq glassmacs-spelling--r-names nil
+              glassmacs-spelling--r-process nil)))))
 
 (defconst glassmacs-spelling--r-names-command
   (concat "local({ out <- try({ envs <- c(list(globalenv()), "
@@ -211,7 +265,14 @@ nothing.  Return the number of names, or nil when nothing was read."
   (interactive)
   (let* ((session (glassmacs-spelling--r-session))
          (process (and session (glassmacs-session-process session))))
+    (glassmacs-spelling--invalidate-r-names)
     (cond
+     ((or (and session (fboundp 'glassmacs-r-session-remote-p)
+               (glassmacs-r-session-remote-p session))
+          (file-remote-p default-directory))
+      (setq glassmacs-spelling--r-names nil glassmacs-spelling--r-process nil)
+      (unless quiet (message "Spelling does not query remote R sessions"))
+      nil)
      ((not (and process (process-live-p process)
                 (fboundp 'ess-get-words-from-vector)))
       (unless quiet (message "No R session to read names from"))
@@ -225,7 +286,8 @@ nothing.  Return the number of names, or nil when nothing was read."
             (table (make-hash-table :test #'equal)))
         (dolist (name names)
           (puthash name t table))
-        (setq glassmacs-spelling--r-names table)
+        (setq glassmacs-spelling--r-names table
+              glassmacs-spelling--r-process process)
         (unless quiet
           (message "Spell checking skips %d R names" (hash-table-count table)))
         (hash-table-count table))))))
@@ -251,14 +313,21 @@ Trailing dots are dropped, so a sentence's final period is not part of it."
 
 (defun glassmacs-spelling-skip-word-p (start end)
   "Return non-nil when the word from START to END is not prose to check."
-  (let ((word (buffer-substring-no-properties start end))
+  (glassmacs-spelling--invalidate-r-names)
+  (save-match-data
+   (let ((word (buffer-substring-no-properties start end))
         (identifier (glassmacs-spelling--identifier start end "[:alnum:]_.")))
     (or (and glassmacs-spelling-skip-code
              (or (glassmacs-spelling--code-face-p start)
                  ;; R chunks and inline R code in R Markdown, Quarto, Sweave.
                  (and (fboundp 'glassmacs-chunks-code-position-p)
                       (glassmacs-chunks-code-position-p start))
-                 (glassmacs-spelling--code-like-p identifier)))
+                 (glassmacs-spelling--code-like-p identifier)
+                 (let ((symbol (intern-soft
+                                (glassmacs-spelling--identifier
+                                 start end "[:alnum:]_.-"))))
+                   (and symbol (commandp symbol)
+                        (string-match-p "-" (symbol-name symbol))))))
         (and glassmacs-spelling-skip-r-names
              glassmacs-spelling--r-names
              (or (gethash identifier glassmacs-spelling--r-names)
@@ -266,7 +335,7 @@ Trailing dots are dropped, so a sentence's final period is not part of it."
         (and glassmacs-spelling-skip-emacs-symbols
              (let ((symbol (intern-soft
                             (glassmacs-spelling--identifier start end "[:alnum:]_.-"))))
-               (and symbol (or (fboundp symbol) (boundp symbol))))))))
+               (and symbol (or (fboundp symbol) (boundp symbol)))))))))
 
 (defvar-local glassmacs-spelling--mode-predicate nil
   "The mode's own flyspell word predicate, called before Glassmacs's.")
@@ -288,7 +357,7 @@ Trailing dots are dropped, so a sentence's final period is not part of it."
     (setq flyspell-generic-check-word-predicate
           #'glassmacs-spelling--flyspell-predicate)
     (when glassmacs-spelling-skip-r-names
-      (glassmacs-spelling-refresh-r-names t))))
+      (ignore-errors (glassmacs-spelling-refresh-r-names t)))))
 
 (add-hook 'flyspell-mode-hook #'glassmacs-spelling--install-predicate)
 

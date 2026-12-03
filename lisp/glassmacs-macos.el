@@ -235,9 +235,16 @@ does not provide a native macOS print dialog."
         '(menu-item "Check Document Spelling…" glassmacs-check-spelling
                     :help "Review misspelled words; nothing changes unless you pick a correction"))
       (define-key glassmacs-menu [spell-while-typing]
-        '(menu-item "Check Spelling While Typing" glassmacs-toggle-spell-checking
+        '(menu-item "Check Spelling by Default" glassmacs-toggle-spell-checking
                     :button (:toggle . glassmacs-check-spelling-while-typing)
                     :help "Underline misspelled words in prose; never changes text"))
+      (define-key glassmacs-menu [buffer-spelling]
+        '(menu-item "Check Spelling in This Buffer" glassmacs-toggle-buffer-spelling
+                    :enable (glassmacs-spelling--prose-p)
+                    :button (:toggle . (bound-and-true-p flyspell-mode))))
+      (define-key glassmacs-menu [reset-buffer-spelling]
+        '(menu-item "Use Default Spelling in This Buffer" glassmacs-reset-buffer-spelling
+                    :enable (glassmacs-spelling--prose-p)))
       ;; Upstream Cocoa GNU Emacs already supplies its application Services
       ;; menu.  Explain/discover it instead of adding a second provider.
       (let ((appearance-menu (make-sparse-keymap "Appearance")))
