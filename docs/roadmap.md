@@ -60,7 +60,7 @@ commit messages retain their original numbering for traceability.
 
 | ID | Capability | Source state in draft #112 | Still required before release |
 | --- | --- | --- | --- |
-| M1 — Literal input and spelling | Explicit correction policy and optional prose Flyspell; native Cocoa behavior partially implemented | Physical Mac checks of autocorrection, smart punctuation, IME, minibuffer, source and ESS literalness (SPELL-003/004, TEXT-001, KEY-001) |
+| M1 — Literal input and spelling | Explicit correction policy and default-on, underline-only prose Flyspell with buffer-local opt-out; native Cocoa behavior partially implemented | Physical Mac checks of autocorrection, smart punctuation, IME, minibuffer, source and ESS literalness (SPELL-003/004, TEXT-001, KEY-001) |
 | M2 — Share | PR #146: selected text and existing unchanged local file sent to native helper | Confirm actual system Share UI, cancel, data scope, no disclosure, focus and helper lifecycle (SHARE-001) |
 | M3 — Finder and Services | PRs #147–148: reveal/open, Open With, Quick Look; upstream Services discovery | Physical Finder, Services, file selection and focus checks (QL-001, OPENWITH-001, SERVICES-001) |
 | M4 — Native Print/PDF | PR #147: explicit saved-local-PDF print panel; existing upstream print machinery preserved | Test system Print/PDF dialog and cancellation without document mutation |
