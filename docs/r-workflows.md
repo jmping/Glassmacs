@@ -818,3 +818,42 @@ entries are never discarded. Set either option to nil to keep everything.
 Not implemented: editing queued source, persistence across Emacs restarts,
 SSH/remote sessions. See
 [architecture](architecture.md) and [roadmap](roadmap.md).
+
+
+### R semantic review: explicit, evidence-gated
+
+Use **R → Review Static R Column Names** to parse a local, unrestricted R
+source buffer without executing it. The bounded analyzer suggests a close
+column name for syntactically explicit dataset references when the static
+schema is unambiguous. Unknown schemas and unsupported syntax abstain.
+Annotations disappear after an edit. Suggestions never change source until
+**R → Apply Identifier Suggestion…** is explicitly confirmed.
+
+After sending the entire current R buffer to a linked, local session, use
+**R → Review R Names After Full Run…**. The queue's completed status indicates
+only that R returned to its primary prompt, *not* success. The user must
+separately confirm the whole-buffer run completed without errors and that no
+other console modifications intervened. This is USER-CONFIRMED provenance,
+not independent proof of execution success.
+
+A second explicit confirmation permits inspecting referenced global data
+frames. **This can force delayed R bindings**, and thus execute delayed
+computation: the command warns before doing so. It never executes the script
+under review. Active bindings and remote sessions are excluded; only
+non-active global objects of data-frame class are inspected. The command
+reads the names attribute, not the data values. It is bounded to 32 referenced
+datasets and 128 plain ASCII columns per dataset; malformed, ambiguous,
+incomplete and oversized inventories are rejected rather than guessed.
+
+Live schemas replace static schema guesses for runtime review. Possible
+column/environment collisions are informational and off by default. Supported
+context recognition is intentionally conservative: direct dollar access,
+explicit namespaced base data masks and a small set of namespaced dplyr and
+stats formula adapters. Bare/masked functions, dynamic tidy evaluation,
+nested NSE, incomplete schemas, user-defined scope rules and unresolved
+contexts abstain. No parse helper evaluates user R expressions.
+
+An edit, linked-session change, ESS command, or direct console input
+invalidates the current runtime snapshot. This does not automatically report
+missing objects anywhere on the R search path; independent success evidence
+and complete binding scope are not available from the ordinary queue.
