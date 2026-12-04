@@ -177,7 +177,7 @@ Reject stale evidence and invalid spans."
                                 :scope (if (equal (nth 4 fields) "column-only")
                                            'column-only 'column-first)
                                 :columns (split-string (nth 5 fields) "," t))
-                          refs)))))))))
+                          refs))))))))))
     (nreverse refs)))
 
 (defun glassmacs-r-semantic-review-source ()
