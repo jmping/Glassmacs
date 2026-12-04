@@ -199,7 +199,7 @@ perform whitespace cleanup, autocorrection or surrounding text edits."
      (again
       (delete-region (- (point) 2) (point))
       (insert "-"))
-     ((or (nth 3 parse) (nth 4 parse))
+     ((or (nth 3 parse) (nth 4 parse) (eq (char-before) ?<))
       (insert "-"))
      (t
       (insert "<-")
