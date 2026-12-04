@@ -209,4 +209,36 @@ column" "GLASSMACS_SCHEMA_END")
                               (equal (plist-get x :dataset) "survey")))
                        refs)))))
 
+
+(ert-deftest glassmacs-r-semantic-named-ess-process-invalidates-snapshot ()
+  (let ((p (make-process :name "semantic-named-ess"
+                         :command '("cat") :connection-type 'pipe :noquery t)))
+    (unwind-protect
+        (with-temp-buffer
+          (insert "income")
+          (should (glassmacs-r-semantic-accept-snapshot
+                   p (buffer-chars-modified-tick) '("income") nil))
+          (glassmacs-r-semantic--before-send (process-name p) "x <- 2")
+          (should-not glassmacs-r-semantic--snapshot))
+      (delete-process p))))
+
+(ert-deftest glassmacs-r-semantic-rejects-newline-schema-count ()
+  (should-error
+   (glassmacs-r-semantic--parse-schemas
+    '("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
+      "survey" "1
+2" "income" "GLASSMACS_SCHEMA_END")
+    '("survey"))
+   :type 'user-error))
+
+(ert-deftest glassmacs-r-semantic-unqualified-dynamic-calls-abstain ()
+  (unless (executable-find "Rscript") (ert-skip "Rscript not installed"))
+  (with-temp-buffer
+    (setq major-mode 'ess-r-mode)
+    (insert "with(survey, income)\n")
+    (insert "custom::filter(survey, income > 1)\n")
+    (insert "survey[[key]]\n")
+    (insert "dplyr::mutate(survey, new = income)\n")
+    (should-not (glassmacs-r-semantic--source-references))))
+
 (provide 'test-glassmacs-r-semantic)
