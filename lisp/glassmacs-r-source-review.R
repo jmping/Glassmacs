@@ -118,6 +118,20 @@ glassmacs_review <- function(lines) {
         walk(info$args[3L],schemas[[target]],depth+1L,target)
       return(invisible(NULL))
     }
+    # One named transformation is resolvable against its input data mask.
+    # Its left-hand side defines a new column and must never be reviewed as
+    # an unresolved reference. Multiple sequential definitions abstain.
+    if (!is.null(info) && info$name %in%
+        c("dplyr::mutate","dplyr::summarise","base::transform") &&
+        length(info$args)==5L &&
+        pd$text[info$args[2L]]=="," &&
+        pd$token[info$args[3L]]=="SYMBOL_SUB" &&
+        pd$text[info$args[4L]]=="=") {
+      target <- sym(info$args[1L])
+      if (!is.null(target))
+        walk(info$args[5L],schemas[[target]],depth+1L,target)
+      return(invisible(NULL))
+    }
     # A formula is a data mask only when a known namespaced model
     # function supplies a literal, directly named data argument.
     if (!is.null(info) && info$name %in%
