@@ -33,6 +33,7 @@ not run).
 """
 
 import argparse
+import fcntl
 import json
 import os
 import pty
@@ -55,6 +56,32 @@ LAUNCH_TIMEOUT = 120
 REQUEST_TIMEOUT = 30
 RUN_TIMEOUT = 25 * 60
 SCENARIOS = []
+
+
+def acquire_gui_run_lock():
+    """Exclude overlapping GUI runs which would fight for focus and AX.
+
+    The lock is per local user, not per app checkout: two candidates launched
+    at once can interfere even when their build directories differ. Keep the
+    descriptor open for the duration of the run; a crash releases flock.
+    """
+    lock_path = Path(tempfile.gettempdir()) / (
+        f"glassmacs-gui-acceptance-{os.getuid()}.lock")
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        os.close(descriptor)
+        raise Failure("Another Glassmacs GUI acceptance run holds the "
+                      f"per-user focus/Accessibility lock {lock_path}; "
+                      "run candidate scenarios sequentially") from error
+    try:
+        os.ftruncate(descriptor, 0)
+        os.write(descriptor, f"pid={os.getpid()}\n".encode())
+    except OSError:
+        os.close(descriptor)
+        raise
+    return descriptor
 
 
 class Failure(Exception):
@@ -329,10 +356,13 @@ class Harness:
             return []
 
     def reopen(self, ctx):
-        """Reopen the running app as a Dock click does.  `open -a' on a
-        running app does not send the reopen event, so click the app's Dock
-        icon through System Events when Accessibility allows, else send the
-        same reopen Apple Event with AppleScript."""
+        """Try an actual Dock click, then fall back to a reopen Apple Event.
+
+        The Dock accessibility tree varies across macOS configurations.
+        Failure to locate its icon is *not* proof the app cannot reopen.
+        Record precisely which route worked; do not credit a fallback
+        Apple Event as a successful physical Dock click.
+        """
         if self.tty:
             raise NotRun("reopening from the Dock needs macOS")
         name = self.bundle_name()
@@ -341,13 +371,23 @@ class Harness:
                          f'tell application "System Events" to tell process "Dock" to '
                          f'click (first UI element of list 1 whose name is "{name}")'],
                         timeout=30, check=False)
-            ctx.method("reopen: Dock icon click (System Events)")
-            ctx.note(f"Dock click: status {click.returncode}, "
-                     f"output {(click.stdout + click.stderr).strip()!r}")
-        else:
-            run(["osascript", "-e", f'tell application id "{self.bundle_id()}" to reopen'],
-                timeout=30)
-            ctx.method("reopen: reopen Apple Event (AppleScript)")
+            if click.returncode == 0:
+                ctx.method("reopen: physical Dock icon click (System Events)")
+                ctx.note("Dock icon found and clicked through Accessibility")
+                return "dock"
+            ctx.note(f"Dock icon could not be clicked (status {click.returncode}): "
+                     f"{(click.stdout + click.stderr).strip()!r}; "
+                     "trying the equivalent explicit reopen Apple Event")
+        event = run(["osascript", "-e",
+                     f'tell application id "{self.bundle_id()}" to reopen'],
+                    timeout=30, check=False)
+        ctx.method("reopen: explicit Apple Event fallback (Dock UI NOT VERIFIED)")
+        ctx.note(f"Fallback reopen Apple Event: status {event.returncode}, "
+                 f"output {(event.stdout + event.stderr).strip()!r}")
+        if event.returncode:
+            raise Failure(f"Dock icon inaccessible and reopen Apple Event failed: "
+                          f"{event.stderr.strip()}")
+        return "apple-event"
 
     def wait_for_reopen(self, ctx, instance, what, timeout=20):
         """Reopen as the Dock does and wait for a visible window.  When none
@@ -361,22 +401,37 @@ class Harness:
             emacs.wait("(> (glassmacs-acceptance-visible-frames) 0)", what, timeout=timeout)
             return
         except Failure as first:
-            evidence = {
-                "lifecycle trace": self.lifecycle_trace(),
-                "lisp calls after Dock click": emacs.eval("glassmacs-acceptance-calls"),
-                "frames": emacs.eval("(glassmacs-acceptance-frames)"),
-            }
-            emacs.eval("(setq glassmacs-acceptance-calls nil)")
-            apple_event = run(["osascript", "-e",
-                               f'tell application id "{self.bundle_id()}" to reopen'],
-                              timeout=30, check=False)
-            evidence["reopen Apple Event osascript"] = {
-                "status": apple_event.returncode,
-                "output": (apple_event.stdout + apple_event.stderr).strip()}
-            time.sleep(5)
-            evidence["visible after reopen Apple Event"] = emacs.eval(
-                "(glassmacs-acceptance-visible-frames)")
-            evidence["lisp calls after reopen Apple Event"] = emacs.eval("glassmacs-acceptance-calls")
+            evidence = {"lifecycle trace": self.lifecycle_trace(),
+                        "initial failure": str(first)}
+            # The original failure can reflect a blocked process filter.
+            # Diagnostics must never block indefinitely or hide that failure.
+            def diagnostic(name, form):
+                try:
+                    evidence[name] = emacs.eval(form, timeout=4)
+                except Exception as error:  # noqa: BLE001 - post-failure only
+                    evidence[name] = f"unavailable: {error}"
+
+            diagnostic("lisp calls after reopen", "glassmacs-acceptance-calls")
+            diagnostic("frames", "(glassmacs-acceptance-frames)")
+            diagnostic("hidden retained frame",
+                       "(and (frame-live-p glassmacs--hidden-final-frame) "
+                       "(list :visible (frame-visible-p glassmacs--hidden-final-frame) "
+                       ":fullscreen (frame-parameter glassmacs--hidden-final-frame 'fullscreen)))")
+            diagnostic("reset trace", "(setq glassmacs-acceptance-calls nil)")
+            try:
+                apple_event = run(["osascript", "-e",
+                                   f'tell application id "{self.bundle_id()}" to reopen'],
+                                  timeout=12, check=False)
+                evidence["reopen Apple Event osascript"] = {
+                    "status": apple_event.returncode,
+                    "output": (apple_event.stdout + apple_event.stderr).strip()}
+            except Exception as error:  # noqa: BLE001 - keep initial failure
+                evidence["reopen Apple Event osascript"] = f"unavailable: {error}"
+            time.sleep(1)
+            diagnostic("visible after reopen Apple Event",
+                       "(glassmacs-acceptance-visible-frames)")
+            diagnostic("lisp calls after reopen Apple Event",
+                       "glassmacs-acceptance-calls")
             evidence["lifecycle trace (all)"] = self.lifecycle_trace()
             raise Failure(f"{first}; evidence: {json.dumps(evidence)}")
 
@@ -642,12 +697,13 @@ class Harness:
                           f"{json.dumps(report, sort_keys=True)}")
         return report
 
-    def native_quit_dialog_snapshot(self, pid):
-        """Return the named document and checkbox value from the live dialog."""
+    def native_quit_dialog_snapshot(self, pid, helper_pid=None):
+        """Return the named document and checkbox value from one live helper."""
         probe = os.environ.get("GLASSMACS_AX_PROBE")
         if not probe:
             raise Failure("Direct Accessibility helper is unavailable")
-        helper_pid = self.native_quit_helper_pid()
+        if helper_pid is None:
+            helper_pid = self.native_quit_helper_pid()
         if helper_pid is None:
             raise Failure(f"Could not resolve GlassmacsQuitAlert process for PID {pid}")
         result = run([probe, str(helper_pid), "tree"], timeout=15, check=False)
@@ -690,59 +746,110 @@ class Harness:
         raise Failure("Could not identify the document and checkbox in the native quit dialog: "
                       f"{json.dumps({'texts': texts, 'checkboxes': checkbox_values}, ensure_ascii=False)}")
 
-    def wait_for_native_quit_dialog(self, pid, previous_document=None, timeout=15):
-        """Wait for a direct-AX snapshot of a new native quit dialog."""
+    def wait_for_native_quit_dialog(self, pid, previous_document=None,
+                                    previous_helper_pid=None, timeout=15):
+        """Wait for a distinct native quit dialog; preserve its exact PID.
+
+        Do not infer which process owns an alert from the largest PID. Older
+        helpers may overlap with successors and unrelated app instances may
+        have their own quit helper. The verified dialog PID is used for every
+        subsequent AX operation, preventing clicks on a stale helper.
+        """
         deadline = time.monotonic() + timeout
-        last_error = None
+        last_observation = "not yet probed"
+        self._verified_quit_helper_pid = None
         while time.monotonic() < deadline:
             try:
-                document, checkbox = self.native_quit_dialog_snapshot(pid)
-                if (checkbox in {"0", "1"} and
-                        (previous_document is None or document != previous_document)):
-                    return document, checkbox
+                pids = self.native_quit_helper_pids()
+                candidates = [candidate for candidate in reversed(pids)
+                              if candidate != previous_helper_pid]
+                if not pids:
+                    last_observation = "no quit helper process visible"
+                elif not candidates:
+                    last_observation = (
+                        f"previous quit helper PID {previous_helper_pid} still present")
+                else:
+                    for helper_pid in candidates:
+                        try:
+                            document, checkbox = self.native_quit_dialog_snapshot(
+                                pid, helper_pid=helper_pid)
+                            last_observation = (
+                                f"helper PID {helper_pid}, document {document!r}, "
+                                f"checkbox {checkbox!r}; all helper PIDs {pids}")
+                            if (checkbox in {"0", "1"} and
+                                    (previous_document is None or
+                                     document != previous_document)):
+                                self._verified_quit_helper_pid = helper_pid
+                                return document, checkbox
+                        except Failure as error:
+                            last_observation = f"helper {helper_pid}: {error}"
             except Failure as error:
-                last_error = str(error)
+                last_observation = str(error)
             time.sleep(0.25)
-        detail = f"; last query: {last_error}" if last_error else ""
-        raise Failure(f"Native quit dialog did not appear with a new document within "
-                      f"{timeout}s{detail}")
+        raise Failure(f"Timed out after {timeout}s waiting for the "
+                      f"{'next' if previous_document else 'first'} native quit dialog; "
+                      f"last observation: {last_observation}")
 
     def native_quit_checkbox(self, pid, action="read", button=None):
-        """Read or operate native quit controls through direct AX queries."""
+        """Operate only the quit dialog previously verified by Accessibility.
+
+        An arbitrary process selected by name or PID ordering can belong to
+        another application instance or a dialog from an earlier document.
+        Never click Save/Discard/Cancel without matching a verified PID.
+        """
         if action not in {"read", "toggle", "button"}:
             raise ValueError(f"Unknown native checkbox action: {action}")
         if action == "button" and not button:
             raise ValueError("A native alert button title is required")
-        helper_pid = self.native_quit_helper_pid()
+        helper_pid = getattr(self, "_verified_quit_helper_pid", None)
         if helper_pid is None:
-            raise Failure(f"Could not resolve GlassmacsQuitAlert process for PID {pid}")
+            raise Failure("No Accessibility-verified native quit dialog; "
+                          "refusing to operate an unverified helper")
+        active_pids = self.native_quit_helper_pids()
+        if helper_pid not in active_pids:
+            self._verified_quit_helper_pid = None
+            raise Failure(f"Verified quit helper PID {helper_pid} is no longer "
+                          f"running; current helper PIDs: {active_pids}")
         operation = "button" if action == "button" else "checkbox"
         target = button if action == "button" else action
         report = self.native_quit_ax_action(helper_pid, operation, target)
         if action in {"read", "toggle"}:
             return report.get("value")
+        if button in {"Save", "Don't Save", "Cancel"}:
+            self._verified_quit_helper_pid = None
         return "clicked"
 
-    def native_quit_helper_pid(self):
-        """Resolve the separate quit helper PID through System Events."""
+    def native_quit_helper_pids(self):
+        """Enumerate *all* running quit-helper PIDs, not just the first one.
+
+        Consecutive document dialogs can temporarily overlap as a previous
+        helper terminates and a new instance launches.  System Events returns
+        application processes in arbitrary order. Treating the first helper
+        as the only one can misclassify an actual second dialog as absent.
+        """
         script = (
             'tell application "System Events"\n'
+            '  set matchingPIDs to ""\n'
             '  repeat with p in application processes\n'
             '    try\n'
             '      set processName to name of p as text\n'
             '      if processName contains "GlassmacsQuitAlert" or '
             'processName is "Glassmacs Quit Alert" then\n'
-            '        return unix id of p as text\n'
+            '        set matchingPIDs to matchingPIDs & (unix id of p as text) & linefeed\n'
             '      end if\n'
             '    end try\n'
             '  end repeat\n'
-            '  return "missing"\n'
+            '  return matchingPIDs\n'
             'end tell')
         result = run(["osascript", "-e", script], timeout=12, check=False)
-        value = result.stdout.strip()
-        if result.returncode or not value.isdigit():
-            return None
-        return int(value)
+        if result.returncode:
+            return []
+        return sorted({int(pid) for pid in re.findall(r"\d+", result.stdout)})
+
+    def native_quit_helper_pid(self):
+        """Return newest helper PID; use native_quit_helper_pids to inspect all."""
+        pids = self.native_quit_helper_pids()
+        return pids[-1] if pids else None
 
     def native_quit_accessibility_dump(self, pid):
         """Describe one process's windows and controls through System Events."""
@@ -840,11 +947,17 @@ class Harness:
         return f"Direct AX report saved to {report_path.name}: {output[:6000]}"
 
     def close_native_quit_alert(self, pid):
-        """Close the native panel with its AX close button; this must cancel."""
-        helper_pid = self.native_quit_helper_pid()
+        """Close only the previously verified native panel (Cancel)."""
+        helper_pid = getattr(self, "_verified_quit_helper_pid", None)
         if helper_pid is None:
-            raise Failure(f"Could not resolve GlassmacsQuitAlert process for PID {pid}")
+            raise Failure("No Accessibility-verified native quit dialog; "
+                          "refusing to close an unverified helper")
+        if helper_pid not in self.native_quit_helper_pids():
+            self._verified_quit_helper_pid = None
+            raise Failure(f"Verified native quit helper PID {helper_pid} exited "
+                          "before its close control could be used")
         self.native_quit_ax_action(helper_pid, "close")
+        self._verified_quit_helper_pid = None
 
     def menu_item_shortcut(self, pid, menu_title, item_title):
         """Read Cocoa Emacs's tab-separated shortcut from System Events names."""
@@ -993,6 +1106,20 @@ class Harness:
                     report["systemEvents"]["closeError"] = str(error)
             else:
                 report["systemEvents"]["closeSkipped"] = "System Events did not confirm opening File"
+            # Clicking a menu-bar item twice is not a reliable dismissal:
+            # Cocoa can keep tracking the File menu, stalling Emacs's input
+            # loop and preventing the next acceptance-driver request.
+            # Send Escape after collecting both snapshots and record whether
+            # System Events was able to deliver the key.
+            escape_script = (
+                'tell application "System Events" to key code 53')
+            try:
+                escape = run(["osascript", "-e", escape_script],
+                             timeout=15, check=False)
+                report["systemEvents"]["escapeReturnCode"] = escape.returncode
+                report["systemEvents"]["escapeStderr"] = escape.stderr.strip()
+            except Exception as error:  # noqa: BLE001
+                report["systemEvents"]["escapeError"] = str(error)
 
         path = self.output / "menu-accessibility-diagnostics.json"
         path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
@@ -1156,32 +1283,40 @@ def launch_clean_home(ctx):
 
 @scenario("user-emacs-init-is-not-loaded", ["LAUNCH-002", "PREF-003"], macos_only=True)
 def user_emacs_init_is_not_loaded(ctx):
-    """The packaged app ignores the user's own ~/.emacs.d early-init.el and
-    init.el (Glassmacs runs its isolated configuration with -Q).  Runs only
-    when those files do not exist, so a person's own configuration is never
-    touched; trap files are created and removed again."""
+    """Verify that bundled -Q ignores an ordinary Emacs user configuration.
+
+    Never create or delete files in the operator's real ~/.emacs.d. Set up
+    early-init.el and init.el traps in an isolated HOME and XDG_CONFIG_HOME
+    passed only to the app process; the actual home remains untouched.
+    """
     harness = ctx.harness
-    directory = Path.home() / ".emacs.d"
-    traps = [directory / "early-init.el", directory / "init.el"]
-    if any(path.exists() for path in traps):
-        raise NotRun("~/.emacs.d already has init files; not replacing them")
-    created_directory = not directory.exists()
+    home = harness.new_home("trap")
+    isolated_home = home / "ordinary-emacs-home"
+    directory = isolated_home / ".emacs.d"
+    xdg_config = isolated_home / ".config"
+    xdg_emacs = xdg_config / "emacs"
+    directory.mkdir(parents=True)
+    xdg_emacs.mkdir(parents=True)
     marker = harness.work / "user-init-was-loaded"
-    directory.mkdir(exist_ok=True)
-    try:
-        for path in traps:
-            path.write_text(f"(write-region {el(path.name)} nil {el(marker)} t)\n")
-        instance = harness.launch(harness.new_home("trap"))
-        ctx.ready(instance)
-        time.sleep(2)
-        ctx.expect(not marker.exists(),
-                   f"The packaged app loaded the user's {marker.read_text() if marker.exists() else ''}")
-        instance.quit()
-    finally:
-        for path in traps:
-            path.unlink(missing_ok=True)
-        if created_directory:
-            shutil.rmtree(directory, ignore_errors=True)
+    for path in (directory / "early-init.el", directory / "init.el",
+                 xdg_emacs / "early-init.el", xdg_emacs / "init.el"):
+        path.write_text(
+            f"(write-region {el(path.name)} nil {el(marker)} t)\n",
+            encoding="utf-8")
+    instance = harness.launch(home, env={
+        "HOME": str(isolated_home), "XDG_CONFIG_HOME": str(xdg_config)})
+    ctx.ready(instance)
+    ctx.expect(not marker.exists(),
+               "A user Emacs init trap executed despite the packaged -Q launch")
+    startup = instance.emacs.eval(
+        "(list :init user-init-file :program (car command-line-args))")
+    init_file = startup["init"]
+    ctx.expect(not init_file or str(Path(init_file).resolve()).startswith(
+        str((Path(harness.app) / "Contents/Resources/Glassmacs").resolve())),
+        f"Unexpected user init file was selected: {startup}")
+    ctx.expect(not marker.exists(), "A user Emacs init trap executed after startup")
+    ctx.method("isolated HOME and XDG user-init traps; operator files untouched")
+    instance.quit()
 
 
 @scenario("last-window-close-and-dock-reopen", ["LIFE-001", "UPSTREAM-002"], macos_only=True)
@@ -1273,6 +1408,138 @@ def finder_repeat_and_mixed_documents(ctx):
     instance.quit()
 
 
+@scenario("research-document-concurrent-real-render", ["MIX-002"],
+          macos_only=True)
+def research_document_concurrent_real_render(ctx):
+    """In the actual packaged app, render two saved R Markdown files
+    concurrently with the opt-in adapter, then inspect independent job,
+    log, output and history associations. External browser focus and native
+    PDF presentation remain manual gates. Missing R/Pandoc is NOT RUN."""
+    harness = ctx.harness
+    first = harness.document(
+        "phase2-first.Rmd",
+        "---\ntitle: First\noutput: html_document\n---\n\n"
+        "```{r}\nSys.sleep(8)\n101 + 1\n```\n")
+    second = harness.document(
+        "phase2-second.Rmd",
+        "---\ntitle: Second\noutput: html_document\n---\n\n"
+        "```{r}\nSys.sleep(8)\n202 + 2\n```\n")
+    instance = harness.launch(harness.new_home("research-documents"), files=[first])
+    ctx.ready(instance)
+    emacs = instance.emacs
+    # Discover tools in the actual GUI app environment; Finder can have a
+    # different PATH from interactive terminals. Never install packages here.
+    available = emacs.eval(
+        "(and (executable-find \"Rscript\") (executable-find \"pandoc\") "
+        "(eq 0 (call-process \"Rscript\" nil nil nil \"--vanilla\" \"-e\" "
+        "\"quit(status=if (requireNamespace('rmarkdown', quietly=TRUE)) 0 else 1)\")))")
+    if not available:
+        raise NotRun("Packaged app cannot find Rscript, rmarkdown and Pandoc")
+    harness.open_documents(second)
+    for source in (first, second):
+        emacs.wait(f"(find-buffer-visiting {el(source)})",
+                   f"{source.name} to open in the Cocoa app", timeout=30)
+    emacs.eval("(setq glassmacs-document-use-job-adapter t "
+               "glassmacs-document-remember-build-outputs t "
+               "glassmacs-render-open-output nil)")
+    first_id = emacs.eval(
+        f"(with-current-buffer (find-buffer-visiting {el(first)}) "
+        "(glassmacs-render-rmarkdown) "
+        "(glassmacs-document-job-id glassmacs-document-last-job))")
+    second_id = emacs.eval(
+        f"(with-current-buffer (find-buffer-visiting {el(second)}) "
+        "(glassmacs-render-rmarkdown) "
+        "(glassmacs-document-job-id glassmacs-document-last-job))")
+    ctx.note(f"First and second build IDs: {first_id}, {second_id}")
+    ctx.expect(first_id != second_id, "Parallel jobs reused an identity")
+    get_job = lambda source: (
+        f"(buffer-local-value 'glassmacs-document-last-job "
+        f"(find-buffer-visiting {el(source)}))")
+    first_job = get_job(first)
+    second_job = get_job(second)
+    emacs.wait(
+        f"(and (eq (glassmacs-document-job-status {first_job}) 'succeeded) "
+        f"(eq (glassmacs-document-job-status {second_job}) 'succeeded))",
+        "both real R Markdown builds to finish", timeout=240)
+    output_first = first.with_suffix(".html")
+    output_second = second.with_suffix(".html")
+    verification = (
+        f"(let ((a {first_job}) (b {second_job})) "
+        "(and (not (eq (glassmacs-document-job-log-buffer a) "
+        "              (glassmacs-document-job-log-buffer b))) "
+        f"(equal (glassmacs-document-job-output-file a) {el(output_first)}) "
+        f"(equal (glassmacs-document-job-output-file b) {el(output_second)}) "
+        f"(equal (glassmacs-document-history-find {el(first)}) {el(output_first)}) "
+        f"(equal (glassmacs-document-history-find {el(second)}) {el(output_second)}) "
+        f"(file-readable-p {el(output_first)}) "
+        f"(file-readable-p {el(output_second)}) "
+        "(not (glassmacs-document-job-error a)) "
+        "(not (glassmacs-document-job-error b))))")
+    ctx.expect(emacs.eval(verification),
+               "Builds lost distinct logs, paths, output index or success state")
+    ctx.expect(harness.app_processes() == [instance.pid],
+               "Render started a second Glassmacs app process")
+    ctx.method("real Rscript/rmarkdown in packaged Cocoa app; output viewer disabled")
+    instance.quit()
+
+
+@scenario("packaged-live-ess-r-console", ["R-001"], macos_only=True)
+def packaged_live_ess_r_console(ctx):
+    """Start real ESS/R inside the packaged Cocoa app and evaluate a queue item.
+
+    This verifies the bundled ESS loader, discovery of a local R executable,
+    a registered live console, one queued source expression, and its output.
+    No fake R process or mocked ESS is used. Real Quartz graphics, multiple
+    independent consoles, human focus tests, and Intel remain separate gates.
+    """
+    harness = ctx.harness
+    source = harness.document("live-ess-smoke.R", "answer <- 6 * 7\n")
+    instance = harness.launch(harness.new_home("real-ess-r"), files=[source])
+    ctx.ready(instance)
+    emacs = instance.emacs
+    availability = emacs.eval(
+        '(list :r (executable-find "R") :ess (locate-library "ess-site"))')
+    ctx.note(f"Packaged R/ESS discovery: {availability!r}")
+    if not availability["r"] or not availability["ess"]:
+        raise NotRun(
+            "Live packaged ESS/R requires a discoverable R executable and ESS "
+            f"in the app's launch environment; found {availability!r}")
+    emacs.wait(f"(find-buffer-visiting {el(source)})",
+               "R source file to be visited", timeout=30)
+    emacs.eval(
+        "(glassmacs-acceptance-run-later "
+        "(lambda () (with-current-buffer "
+        f"(find-buffer-visiting {el(source)}) "
+        "(glassmacs-r-start-session))))")
+    emacs.wait("(= (length (glassmacs-sessions-live)) 1)",
+               "an independently registered live ESS/R console", timeout=90)
+    session = "(car (glassmacs-sessions-live))"
+    state = emacs.eval(
+        f"(let ((session {session})) "
+        "(list :id (glassmacs-session-id session) "
+        ":alive (process-live-p (glassmacs-session-process session)) "
+        ":buffer (buffer-name (glassmacs-session-buffer session))))")
+    ctx.note(f"Real ESS/R console: {state!r}")
+    ctx.expect(state["alive"], f"R console process was not alive: {state}")
+    # An evaluated expression contains no literal "SMOKE_42" token; that
+    # token can only be produced by R evaluating 6*7, not by echoed input.
+    expression = 'cat(paste0("GLASSMACS_R_ESS_SMOKE_", 6*7, "\\n"))'
+    entry_id = emacs.eval(
+        f"(glassmacs-entry-id (glassmacs-queue-submit {el(expression)} {session}))")
+    ctx.note(f"Submitted real R execution queue entry: {entry_id}")
+    emacs.wait(
+        f"(with-current-buffer (glassmacs-session-buffer {session}) "
+        '(save-excursion (goto-char (point-min)) '
+        '(search-forward "GLASSMACS_R_ESS_SMOKE_42" nil t)))',
+        "R to produce the expected evaluated output", timeout=45)
+    ctx.expect(len(emacs.eval("(glassmacs-sessions-live)")) == 1,
+               "The R session disappeared after evaluation")
+    ctx.expect(harness.app_processes() == [instance.pid],
+               "Starting R launched an extra Glassmacs app")
+    ctx.method("real bundled ESS + live R console + evaluated R expression")
+    instance.kill_quietly()
+
+
 @scenario("command-w-never-loses-changes", ["CLOSE-001", "TEXT-001"])
 def command_w_never_loses_changes(ctx):
     """Command-W on a modified document asks Save / Don't Save / Cancel;
@@ -1329,9 +1596,11 @@ def quit_with_unsaved_document_asks(ctx):
     emacs = instance.emacs
     documents = {first.name: first, second.name: second}
 
-    def dialog_document(previous_document=None):
+    def dialog_document(previous_document=None, previous_helper_pid=None):
         name, checkbox_value = harness.wait_for_native_quit_dialog(
-            instance.pid, previous_document=previous_document)
+            instance.pid, previous_document=previous_document,
+            previous_helper_pid=previous_helper_pid,
+            timeout=35 if previous_document else 15)
         ctx.expect(name in documents,
                    f"Native quit dialog named unexpected document {name!r}")
         return documents[name], checkbox_value
@@ -1352,6 +1621,10 @@ def quit_with_unsaved_document_asks(ctx):
                    f"{document.name} to open", timeout=30)
         emacs.eval(f"(with-current-buffer (find-buffer-visiting {el(document)}) "
                    f"(goto-char (point-max)) (insert \"edited \"))")
+        dirty = emacs.eval(
+            f"(buffer-modified-p (find-buffer-visiting {el(document)}))")
+        ctx.expect(dirty, f"{document.name} was not modified before the quit review")
+        ctx.note(f"{document.name}: independently verified modified before Command-Q")
 
     if not harness.system_events_available():
         instance.kill_quietly()
@@ -1369,11 +1642,48 @@ def quit_with_unsaved_document_asks(ctx):
 
     # Save whichever document the native dialog names. The next dialog must
     # identify the other document; canceling it keeps those edits intact.
+    # The driver can report routing, but real System Events Command-Q is the
+    # acceptance input.  A blocked Cocoa event must be diagnosed separately
+    # from a helper which was launched but is missing from Accessibility.
     ctx.type(instance, "s-q", system_events='keystroke "q" using command down')
-    saved_document, checkbox = dialog_document()
+    try:
+        saved_document, checkbox = dialog_document()
+    except Failure:
+        ctx.note(f"Quit routing at failure: {quit_route!r}")
+        ctx.note(f"Emacs prompt: {emacs.eval('(glassmacs-acceptance-prompt)')!r}")
+        ctx.note(f"Glassmacs window: {harness.front_window_text(instance.pid)!r}")
+        ctx.note(f"Quit helper processes: {harness.native_quit_helper_pids()!r}")
+        raise
     ctx.expect(checkbox == "0", f"First dialog checkbox started as {checkbox}")
+    first_helper_pid = harness._verified_quit_helper_pid
+    ctx.expect(first_helper_pid is not None,
+               "The first quit dialog was not bound to a verified helper PID")
+    ctx.note(f"First native quit dialog: document {saved_document.name}, "
+             f"AX-verified helper PID {first_helper_pid}")
     harness.native_quit_checkbox(instance.pid, "button", "Save")
-    remaining_document, checkbox = dialog_document(previous_document=saved_document.name)
+    ctx.note(f"Clicked Save in first quit dialog (helper PID {first_helper_pid}); "
+             "awaiting independent second modified-document review")
+    try:
+        remaining_document, checkbox = dialog_document(
+            previous_document=saved_document.name,
+            previous_helper_pid=first_helper_pid)
+    except Failure as error:
+        ctx.note(f"Second quit dialog failed: {error}")
+        ctx.note(f"First saved document bytes: {saved_document.read_bytes()!r}")
+        ctx.note(f"Second document unchanged bytes: "
+                 f"{next(doc for doc in (first, second) if doc != saved_document).read_bytes()!r}")
+        ctx.note(f"Current native helper PID: {harness.native_quit_helper_pid()!r}")
+        ctx.note(f"App still running: {instance.alive()}")
+        try:
+            ctx.note(f"Emacs prompt after Save: "
+                     f"{emacs.eval('(glassmacs-acceptance-prompt)', timeout=5)!r}")
+            remaining = next(doc for doc in (first, second) if doc != saved_document)
+            modified_form = f"(buffer-modified-p (find-buffer-visiting {el(remaining)}))"
+            ctx.note(f"Second buffer still modified after Save: "
+                     f"{emacs.eval(modified_form, timeout=5)!r}")
+        except Failure as diagnostic_error:
+            ctx.note(f"Emacs driver not replying after Save: {diagnostic_error}")
+        raise
     ctx.expect(checkbox == "0", f"Second document checkbox started as {checkbox}")
     ctx.expect(remaining_document != saved_document,
                "Save did not advance to the other modified document")
@@ -1517,13 +1827,54 @@ def dynamic_menu_shortcut_labels(ctx):
         raise Failure("Dynamic menu shortcut acceptance requires System Events "
                       "Accessibility on the macOS runner")
     emacs = instance.emacs
-    emacs.eval("(glassmacs-set-keyboard-profile 'glassmacs-hybrid)")
+
+    def request_profile(profile):
+        # Test application state before native menu AX.  A timeout in the
+        # setter and an inaccessible File menu are different failures.
+        ctx.note(f"Requesting {profile} keyboard profile through deferred driver")
+        ack = emacs.eval(
+            f"(glassmacs-acceptance-request-keyboard-profile '{profile})")
+        ctx.expect(ack == "scheduled", f"Profile request was not scheduled: {ack!r}")
+        emacs.wait(
+            "(memq (plist-get glassmacs-acceptance--profile-status :state) "
+            "'(passed failed))",
+            f"{profile} profile setter to finish", timeout=30)
+        state = emacs.eval("(glassmacs-acceptance-keyboard-profile-status)")
+        ctx.note(f"{profile} setter state (before AX menu query): {state!r}")
+        ctx.expect(state["state"] == "passed",
+                   f"{profile} setter failed before checking the menu: {state!r}")
+        ctx.expect(state["active"] == profile,
+                   f"Active profile differs from requested {profile}: {state!r}")
+
+    request_profile("glassmacs-hybrid")
+    emacs.wait("(eq glassmacs-keyboard-profile 'glassmacs-hybrid)",
+               "Hybrid profile activation", timeout=30)
+    emacs.wait("(eq (lookup-key global-map (kbd \"s-n\")) "
+               "'glassmacs-new-document)",
+               "Hybrid global keymap installation", timeout=30)
     diagnostic = harness.capture_menu_accessibility_diagnostics(instance.pid)
     ctx.note(f"AX menu diagnostic artifact: {diagnostic}")
+    # A native menu tracking loop may block the acceptance server even if
+    # the next profile setter is correct.  Separate that failure explicitly.
+    try:
+        emacs.eval("(glassmacs-acceptance-keyboard-profile-status)", timeout=8)
+    except Failure as error:
+        raise Failure(
+            "Acceptance listener became unresponsive after native File menu "
+            "inspection (before Traditional profile switch): "
+            f"{error}") from error
     actual = harness.menu_item_shortcut(instance.pid, "File", "New Document")
     ctx.expect(actual == "s-n",
                f"Hybrid New Document visible shortcut was {actual!r}, expected s-n")
-    emacs.eval("(glassmacs-set-keyboard-profile 'traditional-emacs)")
+    # Updating Custom may write to disk.  This request must not block the
+    # acceptance listener while writing user preferences: request the change
+    # from the GUI command loop, and wait for the profile and keymap state.
+    request_profile("traditional-emacs")
+    emacs.wait("(eq glassmacs-keyboard-profile 'traditional-emacs)",
+               "Traditional profile activation", timeout=30)
+    emacs.wait("(not (eq (lookup-key global-map (kbd \"s-n\")) "
+               "'glassmacs-new-document))",
+               "Traditional global keymap restoration", timeout=30)
     actual = harness.menu_item_shortcut(instance.pid, "File", "New Document")
     ctx.expect(actual == "",
                f"Unbound New Document retained a visible shortcut: {actual!r}")
@@ -1597,33 +1948,52 @@ def external_file_changes(ctx):
 
 @scenario("package-offer-declined-installs-nothing", ["PKG-001"])
 def package_offer_declined(ctx):
-    """Opening an R file without ESS offers the optional packages once,
-    after the document is visible; declining installs nothing and starts no
-    network access."""
+    """Exercise the one-time package offer without removing bundled ESS.
+
+    The bundled app already contains ESS. A missing optional package is
+    simulated in a disposable process so the genuine prompt and refusal
+    path can still be checked without rewriting the application bundle.
+    This does not prove behavior of a build that lacks ESS.
+    """
     harness = ctx.harness
-    document = harness.document("offer.R", "x <- 1\n")
     home = harness.new_home("offer")
     instance = harness.launch(home)
+    ctx.ready(instance)
     emacs = instance.emacs
-    if harness.tty:
-        emacs.wait("(frame-live-p (selected-frame))", "a frame")
-    else:
-        emacs.wait("(> (glassmacs-acceptance-visible-frames) 0)", "a window", timeout=30)
-    if emacs.eval("(and (locate-library \"ess-site\") t)"):
-        instance.kill_quietly()
-        raise NotRun("ESS is installed, so no package offer is made")
-    emacs.eval(f"(glassmacs-acceptance-run-later (lambda () (find-file {el(document)})))")
-    emacs.wait("(glassmacs-acceptance-prompt-matches-p \"Install Glassmacs's optional packages\")",
-               "the optional package offer", timeout=20)
-    emacs.eval(f"(glassmacs-acceptance-type \"n\")")
-    time.sleep(1.5)
-    ctx.expect(not emacs.eval("(get-buffer \"*Glassmacs Packages*\")"),
-               "Declining still started an installation")
+    emacs.eval(
+        "(progn (setq glassmacs-packages--offered nil "
+        "glassmacs-offer-package-installation t) "
+        "(advice-add 'glassmacs-missing-optional-packages :override "
+        "(lambda () '(markdown-mode))))")
+    # Capture the *return value* of the actual y-or-n-p call. Emacs may
+    # retain a completed echo-area question as current-message, so the
+    # message disappearing is not a valid completion postcondition.
+    emacs.eval("(setq glassmacs-acceptance--offer-response 'pending)")
+    emacs.eval(
+        "(advice-add 'y-or-n-p :around "
+        "(lambda (original &rest args) "
+        "(let ((reply (apply original args))) "
+        "(setq glassmacs-acceptance--offer-response "
+        "(if reply 'accepted 'declined)) reply)))")
+    emacs.eval(
+        '(glassmacs-acceptance-run-later '
+        '(lambda () (glassmacs-packages-offer-installation "R editing (ESS)")))')
+    emacs.wait(
+        '(glassmacs-acceptance-prompt-matches-p "optional packages")',
+        "the optional-package prompt", timeout=30)
+    emacs.eval('(glassmacs-acceptance-type "n")')
+    emacs.wait("(eq glassmacs-acceptance--offer-response 'declined)",
+               "the real package offer to return No", timeout=20)
+    ctx.expect(emacs.eval("glassmacs-packages--offered"),
+               "Optional package offer was not recorded")
+    ctx.expect(not emacs.eval('(get-buffer "*Glassmacs Packages*")'),
+               "Declining started an installation")
     elpa = home / "elpa"
     installed = [p.name for p in elpa.iterdir()] if elpa.is_dir() else []
     ctx.expect(not [p for p in installed if p not in ("archives", "gnupg")],
-               f"Packages were installed: {installed}")
-    instance.kill_quietly()
+               f"Unexpected packages installed: {installed}")
+    ctx.method("simulated absent optional dependency, real offer/refusal")
+    instance.quit()
 
 
 @scenario("preferences-persist-across-relaunch", ["PREF-001", "PREF-003"], macos_only=True)
@@ -1819,6 +2189,14 @@ def main():
     unknown = set(arguments.only) - {s["name"] for s in SCENARIOS}
     if unknown:
         parser.error(f"unknown scenarios: {sorted(unknown)}")
+    # AX, Dock and keyboard focus are global to the login session. A
+    # concurrently started quit/profile run invalidates both results.
+    gui_lock_fd = None
+    if not tty:
+        try:
+            gui_lock_fd = acquire_gui_run_lock()
+        except Failure as error:
+            parser.error(str(error))
     harness = Harness(output.resolve(), app=app, tty=tty)
     harness.output = output.resolve()
 
@@ -1836,7 +2214,11 @@ def main():
             results.append(result)
     finally:
         signal.alarm(0)
-        harness.cleanup()
+        try:
+            harness.cleanup()
+        finally:
+            if gui_lock_fd is not None:
+                os.close(gui_lock_fd)
     crashes = harness.crash_reports()
     for report in crashes:
         shutil.copy(report, output / report.name)

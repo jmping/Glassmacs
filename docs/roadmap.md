@@ -4,7 +4,7 @@
 > **Status:** Canonical  
 > **Owner:** Glassmacs maintainers  
 > **Effective date:** 2026-10-19  
-> **Last reviewed:** 2026-11-06  
+> **Last reviewed:** 2026-12-03  
 > **Coverage:** Delivery milestones, priorities, dependencies and acceptance criteria  
 > **Supersedes:** None
 
@@ -12,6 +12,33 @@
 
 
 This roadmap translates the [architecture](architecture.md) into staged, testable delivery. It is a planning document, not a statement that planned features are implemented. Keep the README's project vision and Aquamacs-inspired macOS/R emphasis intact. Update milestone status as pull requests merge; do not claim GUI, SSH, performance or language integration was tested unless it actually was.
+
+## Public release progression and evidence
+
+The [public release catalog](https://glassmacs.joshpasek.com/releases/) is the user-facing index of published versions; [GitHub Releases](https://github.com/jmping/Glassmacs/releases) is the authoritative source for release availability and binary assets. The website catalog is a reviewed snapshot, not an automatically live feed.
+
+| Version or target | Stability | Evidence / exit criteria |
+|---|---|---|
+| [v0.1.0-alpha.1](https://github.com/jmping/Glassmacs/releases/tag/v0.1.0-alpha.1) | Published alpha | Signed/notarized ZIP per release notes; automated checks; interactive acceptance incomplete |
+| [v0.1.0-alpha.2](https://github.com/jmping/Glassmacs/releases/tag/v0.1.0-alpha.2) | Published alpha | R console and window improvements; experimental single-user build |
+| [b7f1996](https://github.com/jmping/Glassmacs/commit/b7f19966e447ad94c5d894211a2dfe15a86c184e) | Unpublished validation candidate | Maintainer reports signed/notarized DMG, Gatekeeper and mounted-app validation, 489 ERT passes / 18 skips, 49 Python and 7 Swift passes; arm64 native compilation produced an .eln file. Corresponding-source, clean-machine, Intel and interactive GUI checks outstanding |
+| Validation prerelease | Planned | Corresponding-source compliance and provenance resolved; signed artifact and checksum published; unverified platforms disclosed |
+| Beta | Planned | Clean-machine and core editing, window, recovery and research workflows accepted on advertised platforms |
+| Release candidate | Planned | Frozen release scope; release-blocking regressions resolved; final acceptance in progress |
+| Stable | Planned | All declared release gates met, documented support policy and repeatable distribution |
+
+Release labels are not inferred from signing, CI, commit count or the most recent tag. Do not assign dates or version numbers to future milestones until agreed. Record evidence against the exact shipped artifact; an unverified capability is not a passed acceptance gate.
+
+## Modern Emacs distribution compatibility track
+
+- EP-01: Generate build capability evidence (TLS, tree-sitter, SQLite, SVG, XML, modules and native compilation).
+- EP-02: Validate native compilation, generated code loading, cache persistence, upgrades and signed runtime constraints on advertised architectures.
+- EP-03: Establish installed CLI, blocking editing, server/client isolation and optional daemon behavior.
+- EP-04: Verify automatic macOS appearance changes while respecting user themes.
+- EP-05: Compare current Emacs Plus patches with the pinned upstream, especially scrolling and event processing; prefer upstream fixes.
+- EP-06: Complete public release delivery, then evaluate Homebrew Cask and Sparkle.
+
+These are planned work packages, not claims of implementation or prerequisites for all validation prereleases. See the [acceptance matrix](acceptance-matrix.md) for verification status.
 
 ## Principles and cross-cutting acceptance criteria
 
@@ -22,6 +49,61 @@ This roadmap translates the [architecture](architecture.md) into staged, testabl
 5. **Isolation and security:** do not alter other Emacs/Aquamacs profiles, silently run project-supplied code, weaken SSH host checking or expose development servers publicly.
 6. **Honest verification:** distinguish unit tests, Linux CI, macOS GUI checks and opt-in remote integration tests. Mark skipped tests and missing dependencies.
 7. **Shared execution infrastructure:** R, LaTeX, Quarto, Sweave and Shiny use common process/session/job/path/artifact facilities, with domain-specific adapters only where needed.
+
+## Native macOS integration — workstream IDs (source merged; acceptance pending)
+
+These IDs are unique across the Glassmacs roadmap. They identify **engineering
+capabilities**, not release milestones or proof of macOS GUI acceptance.
+The previous document reused M4–M6 for two different sets of features;
+the successor work is renamed **N4–N6** below. Historical PR titles and
+commit messages retain their original numbering for traceability.
+
+| ID | Capability | Source state in draft #112 | Still required before release |
+| --- | --- | --- | --- |
+| M1 — Literal input and spelling | Explicit correction policy and default-on, underline-only prose Flyspell with buffer-local opt-out; native Cocoa behavior partially implemented | Physical Mac checks of autocorrection, smart punctuation, IME, minibuffer, source and ESS literalness (SPELL-003/004, TEXT-001, KEY-001) |
+| M2 — Share | PR #146: selected text and existing unchanged local file sent to native helper | Confirm actual system Share UI, cancel, data scope, no disclosure, focus and helper lifecycle (SHARE-001) |
+| M3 — Finder and Services | PRs #147–148: reveal/open, Open With, Quick Look; upstream Services discovery | Physical Finder, Services, file selection and focus checks (QL-001, OPENWITH-001, SERVICES-001) |
+| M4 — Native Print/PDF | PR #147: explicit saved-local-PDF print panel; existing upstream print machinery preserved | Test system Print/PDF dialog and cancellation without document mutation |
+| M5 — Clipboard and accessibility | PRs #147/#151: literal copy/paste actions; no duplicate Cocoa clipboard/drag handler | Interapp Pasteboard, keyboard focus, VoiceOver, rich formats, international keyboard layouts (CLIP-001, A11Y-NATIVE-001) |
+| M6 — Application polish | PRs #123–151: context menus, reopen, Finder and menu improvements | Integrated native frame, menu, Dock/reopen, preferences and clean-profile GUI acceptance |
+
+### Native follow-up slices (unique N-series identifiers)
+
+| ID | Capability | Merged source PR | Validation boundary |
+| --- | --- | --- | --- |
+| N4 — System appearance | #149: opt-in macOS Light/Dark following, manually controlled Emacs themes by default | APPEAR-001: GUI theme changes, multi-frame consistency, third-party theme preservation |
+| N5 — Document lifecycle | #150: explicit saved local Rename/Move using visited-file identity and refusal/rollback guards | FILEMOVE-001: cross-volume, collisions, aliases, external modifications, multi-window behavior, recovery |
+| N6 — Native interaction discovery | #151: retain upstream Cocoa drag/drop and provide validated local-file open fallback | DROP-001: actual Finder drops, Unicode/multi-file transfer, normal Pasteboard and input behavior |
+
+The N-series is an **internal development taxonomy**. It does not rename
+existing acceptance IDs, versions, public releases or longstanding numbered
+project milestones. PRs #148–151 are merged into **draft #112**, not `main`.
+Native application behavior, remote R/SSH, Intel, signing, licensing and
+clean-machine release qualification remain distinct gates.
+
+### Pre-candidate hardening gates — no new product scope
+
+1. **Exact-head baseline:** record success for `changes`, `emacs-batch`,
+   `macos-launcher` and **real** `ess-r-integration` on the same integration
+   SHA. A cancelled job is not a pass.
+2. **Window and file-integrity reconciliation:** compare older window-cycle
+   branches with merged #112 without replaying already integrated history.
+   Verify unsaved-document close/reopen, exact R-console identity, stale
+   Finder operations and rollback of local document moves.
+3. **Literal input:** test actual Cocoa spelling, automatic substitutions,
+   keyboard layouts and mixed source/ESS/minibuffer entry. Static Lisp
+   policy tests are not evidence of native behavior.
+4. **Candidate diagnostics and packaging:** make the self-check and packaged
+   acceptance artifacts reproducible and privacy safe, with exact commit,
+   supported architecture, dependencies and known limitations recorded.
+5. **Physical candidate:** only after a documented source freeze, build a
+   **private validation candidate**; record GUI/clean-machine outcomes against
+   its exact app. No implication of beta or signed/public distribution.
+
+Follow upstream GNU Emacs, ESS, TRAMP, `recentf`, `desktop.el` and
+existing Glassmacs adapters. No independent IDE workspace, replacement
+editor, silent text mutation, remote execution or new system Services
+provider should be introduced in this campaign.
 
 ## Milestone 1 — Initial foundation (merged; prototype)
 
@@ -290,6 +372,24 @@ Record dependencies, skips, tested versions, failures and benchmark conditions i
 - [Development](development.md): testing, performance measurement and CI guidance.
 - [Keyboard profile](keybindings.md): current and intended macOS/Emacs key behavior.
 - Future ADRs: execution profile schema/trust, ESS session selection, remote path mapping, SSH command safety, job cancellation, artifact preview and SyncTeX strategy.
+
+## Unicode and R typing safety (stacked development branch)
+
+Character review is independent of prose spelling and runtime R semantics.
+PR work implements bounded, nonmutating blue-underlined character diagnostics;
+single-character ASCII replacement; reviewed and undoable region conversion
+to plain text or target file encoding; canonical NFC normalization; and
+R-source-only Aquamacs-style one/two-press `-` / `<-` insertion with a
+buffer-local off switch. Unknown Unicode must remain intact, including
+characters with no safe ASCII equivalent. Character review must not invoke
+R, query remote systems, or silently change source text.
+
+Acceptance: confirm strings, R comments, prose and multilingual identifiers
+are not spuriously flagged; ensure encoding-specific warnings follow changes
+to the buffer file coding system; ensure double-`-` restores literal hyphen
+only after the exact preceding insertion; preserve ordinary ESS keybindings
+and text entry outside R source; verify Mac menu and context menu behavior.
+Physical Mac and real ESS checks remain release gates.
 
 ## Scope management
 

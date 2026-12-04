@@ -6,19 +6,50 @@
   "R and ESS integration for Glassmacs."
   :group 'glassmacs)
 
+(defvar inferior-ess-r-program)
+(defvar glassmacs-r--ess-previous-program nil
+  "ESS program in use before the current Glassmacs override.")
+(defvar glassmacs-r--ess-applied-program nil
+  "Last program applied to ESS by Glassmacs, or nil.")
+
+(defun glassmacs-r--sync-executable (value)
+  "Apply executable override VALUE to loaded ESS without starting a process.
+When the override is cleared, restore the previous ESS program unless
+the user changed it independently while the override was active."
+  (when (and (featurep 'ess-r-mode) (boundp 'inferior-ess-r-program))
+    (let ((current (default-value 'inferior-ess-r-program)))
+      (cond
+       (value
+        (unless (and glassmacs-r--ess-applied-program
+                     (equal current glassmacs-r--ess-applied-program))
+          (setq glassmacs-r--ess-previous-program current))
+        (set-default 'inferior-ess-r-program value)
+        (setq glassmacs-r--ess-applied-program value))
+       (glassmacs-r--ess-applied-program
+        (when (equal current glassmacs-r--ess-applied-program)
+          (set-default 'inferior-ess-r-program glassmacs-r--ess-previous-program))
+        (setq glassmacs-r--ess-applied-program nil
+              glassmacs-r--ess-previous-program nil))))))
+
+(defun glassmacs-r--set-executable (symbol value)
+  "Set SYMBOL to VALUE and update ESS if it is already loaded."
+  (set-default symbol value)
+  (glassmacs-r--sync-executable value))
+
 (defcustom glassmacs-r-executable nil
-  "Optional path or command name for the R executable.
-When nil, ESS uses its normal PATH-based discovery."
+  "Optional path or command name for the local R executable.
+When nil, use ESS's own setting, normally R discovered on PATH.
+Changing this preference affects future R starts, not running sessions.
+SSH-hosted sessions use `glassmacs-remote-r-executable' instead."
   :type '(choice (const :tag "Discover on PATH" nil) file)
+  :set #'glassmacs-r--set-executable
   :group 'glassmacs-r)
 
-(defvar inferior-ess-r-program)
 (defvar ess-local-process-name)
 
 (defun glassmacs-r--configure-ess ()
   "Configure ESS without replacing its keymaps."
-  (when glassmacs-r-executable
-    (setq inferior-ess-r-program glassmacs-r-executable)))
+  (glassmacs-r--sync-executable (default-value 'glassmacs-r-executable)))
 
 (defun glassmacs-r-mode ()
   "Use ESS's R mode when available, otherwise fall back to `fundamental-mode'.
@@ -133,6 +164,78 @@ Signal a user error when the current buffer has no navigable definition."
   (glassmacs-r--send-source
    (buffer-substring-no-properties (point-min) (point-max)) 'buffer
    (lambda () (ess-eval-buffer))))
+
+
+;;; Aquamacs-compatible R assignment entry.
+
+(defcustom glassmacs-r-aquamacs-assignment-key t
+  "Enable the Aquamacs-style hyphen key in R source buffers.
+One hyphen keypress inserts <- in R code.  An immediate second hyphen
+changes that pair to a single literal hyphen.  Strings and comments always
+receive literal hyphens.  This affects neither R consoles nor other modes.
+Turn off the buffer-local minor mode to restore normal literal typing."
+  :type 'boolean :group 'glassmacs-r)
+
+(defvar-local glassmacs-r--assignment-pending nil
+  "The (END-POSITION . MODIFICATION-TICK) of the last <- insertion.")
+
+(defun glassmacs-r-insert-assignment-or-hyphen ()
+  "Insert <- in R code; pressing hyphen immediately again inserts - instead.
+Preserve native literal typing inside comments and strings.  Never
+perform whitespace cleanup, autocorrection or surrounding text edits."
+  (interactive)
+  (let* ((pending glassmacs-r--assignment-pending)
+         (again (and (eq last-command 'glassmacs-r-insert-assignment-or-hyphen)
+                     (consp pending)
+                     (= (car pending) (point))
+                     (= (cdr pending) (buffer-chars-modified-tick))
+                     (>= (- (point) (point-min)) 2)
+                     (equal (buffer-substring-no-properties
+                             (- (point) 2) (point))
+                            "<-")))
+         (parse (syntax-ppss)))
+    (setq glassmacs-r--assignment-pending nil)
+    (cond
+     (again
+      (delete-region (- (point) 2) (point))
+      (insert "-"))
+     ((or (nth 3 parse) (nth 4 parse) (eq (char-before) ?<))
+      (insert "-"))
+     (t
+      (insert "<-")
+      (setq glassmacs-r--assignment-pending
+            (cons (point) (buffer-chars-modified-tick)))))))
+
+;; Respect delete-selection-mode without overriding ESS's keymap globally.
+(put 'glassmacs-r-insert-assignment-or-hyphen 'delete-selection t)
+
+(defun glassmacs-r-insert-assignment ()
+  "Insert an R <- operator explicitly from a native menu."
+  (interactive)
+  (insert "<-"))
+(put 'glassmacs-r-insert-assignment 'delete-selection t)
+(defvar glassmacs-r-assignment-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "-") #'glassmacs-r-insert-assignment-or-hyphen)
+    map)
+  "One-key assignment operator in source buffers only.")
+
+(define-minor-mode glassmacs-r-assignment-mode
+  "Aquamacs-style <- entry for R source, switchable in each buffer.
+Press - once for <-; press - again immediately for a literal -.
+Normal hyphen entry is preserved in strings and comments."
+  :init-value nil :lighter "" :keymap glassmacs-r-assignment-mode-map
+  (setq glassmacs-r--assignment-pending nil))
+
+(defun glassmacs-r--maybe-enable-assignment ()
+  "Apply the R-specific default without changing console/keymaps globally."
+  (when (and glassmacs-r-aquamacs-assignment-key
+             (derived-mode-p 'ess-r-mode 'R-mode)
+             (not (derived-mode-p 'inferior-ess-r-mode)))
+    (glassmacs-r-assignment-mode 1)))
+
+(add-hook 'ess-r-mode-hook #'glassmacs-r--maybe-enable-assignment)
+(add-hook 'R-mode-hook #'glassmacs-r--maybe-enable-assignment)
 
 (provide 'glassmacs-r)
 ;;; glassmacs-r.el ends here

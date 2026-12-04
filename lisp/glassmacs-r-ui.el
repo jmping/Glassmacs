@@ -5,6 +5,8 @@
 (require 'cl-lib)
 (require 'tool-bar)
 (require 'glassmacs-sessions)
+(require 'glassmacs-r-jobs)
+(require 'glassmacs-r-artifacts)
 (require 'glassmacs-r-graphics)
 
 (defgroup glassmacs-r-ui nil
@@ -53,6 +55,28 @@ these same commands, so they cannot disagree about the queue."
 
 (defvar glassmacs-r-ui-source-menu
   (let ((menu (make-sparse-keymap "R")))
+    (define-key menu [semantic-runtime]
+      '(menu-item "Review R Names After Full Run…" glassmacs-r-semantic-review-runtime))
+    (define-key menu [semantic-replace]
+      '(menu-item "Apply Identifier Suggestion…" glassmacs-r-semantic-apply-suggestion))
+    (define-key menu [semantic-review]
+      '(menu-item "Review Static R Column Names" glassmacs-r-semantic-review-source
+                  :enable (and (not (buffer-base-buffer)) (not (buffer-narrowed-p))
+                               (not (file-remote-p default-directory)))))
+    (define-key menu [semantic-typos]
+      '(menu-item "Identifier Suggestions" glassmacs-r-semantic-toggle-typos
+                  :button (:toggle . glassmacs-r-semantic-typos)))
+    (define-key menu [semantic-shadow]
+      '(menu-item "Competing Bindings" glassmacs-r-semantic-toggle-shadowing
+                  :button (:toggle . glassmacs-r-semantic-shadowing)))
+    (define-key menu [assignment-toggle]
+      '(menu-item "Aquamacs - Key Inserts <-"
+                  glassmacs-r-assignment-mode
+                  :button (:toggle . glassmacs-r-assignment-mode)))
+    (define-key menu [insert-assignment]
+      '(menu-item "Insert <-" glassmacs-r-insert-assignment))
+    (define-key menu [character-review]
+      '(menu-item "Review Special Characters" glassmacs-characters-scan))
     (define-key menu [preferences]
       '(menu-item "R Preferences…" glassmacs-r-open-preferences))
     (define-key menu [help]
@@ -68,9 +92,10 @@ these same commands, so they cannot disagree about the queue."
       '(menu-item "Link Console…" glassmacs-r-select-session
                   :enable (glassmacs-r-ui--menu-has-session-p)))
     (define-key menu [start]
-      '(menu-item "Start R and Target This Buffer" glassmacs-r-start-and-target-session))
-    (define-key menu [start-unbound]
-      '(menu-item "New R Console" glassmacs-r-new-console))
+      '(menu-item "New R Console and Link This Document" glassmacs-r-start-and-target-session))
+    (define-key menu [start-remote]
+      '(menu-item "New Remote R Console and Link This Document…" glassmacs-r-start-remote-and-target
+                  :help "Start an independent ESS R process on an SSH host"))
     (define-key menu [switch-console]
       '(menu-item "Switch R Console…" glassmacs-r-switch-console
                   :enable (glassmacs-r-ui--menu-has-session-p)))
@@ -83,13 +108,59 @@ these same commands, so they cannot disagree about the queue."
     (define-key menu [rename-console]
       '(menu-item "Rename R Console…" glassmacs-r-rename-console
                   :enable (glassmacs-r-ui--menu-has-session-p)))
+    (define-key menu [focus-target-console]
+      '(menu-item "Focus Linked R Console" glassmacs-r-show-target-console
+                  :enable glassmacs-r-target-session))
     (define-key menu [show-target]
       '(menu-item "Show Current R Target" glassmacs-r-show-target-session))
+    (define-key menu [directories]
+      '(menu-item "Inspect Document and R Directories" glassmacs-r-inspect-directories))
+    (define-key menu [approve-cross-location]
+      '(menu-item "Approve Cross-Host R Target…" glassmacs-r-approve-cross-location-target
+                  :help "Explicitly authorize an R target on a different host for this document"
+                  :enable glassmacs-r-target-session))
     (define-key menu [clear-target]
       '(menu-item "Clear R Target" glassmacs-r-clear-session-target
                   :enable glassmacs-r-target-session))
     (define-key menu [list-sessions]
       '(menu-item "List R Sessions" glassmacs-r-list-sessions))
+    (define-key menu [manage-sessions]
+      '(menu-item "R Session Manager…" glassmacs-diagnostics-r-sessions))
+    (define-key menu [disconnected]
+      '(menu-item "Disconnected R Sessions…" glassmacs-r-list-disconnected-sessions
+                  :help "Inspect disconnected remote ESS sessions and uncertain commands"))
+    (define-key menu [durable-separator] menu-bar-separator)
+    (define-key menu [durable-submit]
+      '(menu-item "Submit Durable Remote Rscript Job…" glassmacs-r-jobs-submit
+                  :help "Run an explicit R script independently of interactive ESS"))
+    (define-key menu [durable-list]
+      '(menu-item "Durable Remote R Jobs…" glassmacs-r-jobs-list
+                  :help "Inspect saved remote Rscript jobs, including across restarts"))
+    (define-key menu [durable-status]
+      '(menu-item "Inspect Remote Job ID…" glassmacs-r-jobs-status
+                  :help "Read a server-side job status after restarting Glassmacs"))
+    (define-key menu [durable-refresh]
+      '(menu-item "Refresh Durable Job Status…" glassmacs-r-jobs-refresh
+                  :help "Query server-side job markers explicitly without retrying commands"))
+    (define-key menu [durable-cancel]
+      '(menu-item "Request Remote Job Cancellation…" glassmacs-r-jobs-request-cancel
+                  :help "Request cooperative server-side cancellation, without signalling a PID over SSH"))
+    (define-key menu [durable-logs]
+      '(menu-item "Open Remote Job Log…" glassmacs-r-jobs-open-log
+                  :help "View server-side stdout/stderr using TRAMP"))
+    (define-key menu [remote-artifacts-divider] menu-bar-separator)
+    (define-key menu [remote-artifacts-preview]
+      '(menu-item "Preview Remote Artifact…" glassmacs-r-artifacts-preview
+                  :help "Preview a bounded PNG/SVG/PDF or other supported research output"))
+    (define-key menu [remote-artifacts-from-session]
+      '(menu-item "Preview Artifact from R Session…" glassmacs-r-artifacts-preview-session
+                  :help "Use the selected remote ESS host and remember the R session"))
+    (define-key menu [remote-artifacts-download]
+      '(menu-item "Download Remote Artifact…" glassmacs-r-artifacts-download
+                  :help "Explicit, size-bounded transfer to a local filename"))
+    (define-key menu [remote-artifacts-history]
+      '(menu-item "R Artifact History…" glassmacs-r-artifacts-list-history
+                  :help "List previews and their associated R session identities"))
     (define-key menu [graphics-separator] menu-bar-separator)
     (define-key menu [graphics-list]
       '(menu-item "List Graphics Devices" glassmacs-r-graphics-list-devices
@@ -146,8 +217,48 @@ these same commands, so they cannot disagree about the queue."
                   :enable (glassmacs-r-ui--menu-has-session-p)))
     (define-key menu [list-sessions]
       '(menu-item "List R Sessions" glassmacs-r-list-sessions))
+    (define-key menu [manage-sessions]
+      '(menu-item "R Session Manager…" glassmacs-diagnostics-r-sessions))
+    (define-key menu [disconnected]
+      '(menu-item "Disconnected R Sessions…" glassmacs-r-list-disconnected-sessions
+                  :help "Inspect disconnected remote ESS sessions and uncertain commands"))
+    (define-key menu [durable-separator] menu-bar-separator)
+    (define-key menu [durable-submit]
+      '(menu-item "Submit Durable Remote Rscript Job…" glassmacs-r-jobs-submit
+                  :help "Run an explicit R script independently of interactive ESS"))
+    (define-key menu [durable-list]
+      '(menu-item "Durable Remote R Jobs…" glassmacs-r-jobs-list
+                  :help "Inspect saved remote Rscript jobs, including across restarts"))
+    (define-key menu [durable-status]
+      '(menu-item "Inspect Remote Job ID…" glassmacs-r-jobs-status
+                  :help "Read a server-side job status after restarting Glassmacs"))
+    (define-key menu [durable-refresh]
+      '(menu-item "Refresh Durable Job Status…" glassmacs-r-jobs-refresh
+                  :help "Query server-side job markers explicitly without retrying commands"))
+    (define-key menu [durable-cancel]
+      '(menu-item "Request Remote Job Cancellation…" glassmacs-r-jobs-request-cancel
+                  :help "Request cooperative server-side cancellation, without signalling a PID over SSH"))
+    (define-key menu [durable-logs]
+      '(menu-item "Open Remote Job Log…" glassmacs-r-jobs-open-log
+                  :help "View server-side stdout/stderr using TRAMP"))
+    (define-key menu [remote-artifacts-divider] menu-bar-separator)
+    (define-key menu [remote-artifacts-preview]
+      '(menu-item "Preview Remote Artifact…" glassmacs-r-artifacts-preview
+                  :help "Preview a bounded PNG/SVG/PDF or other supported research output"))
+    (define-key menu [remote-artifacts-from-session]
+      '(menu-item "Preview Artifact from R Session…" glassmacs-r-artifacts-preview-session
+                  :help "Use the selected remote ESS host and remember the R session"))
+    (define-key menu [remote-artifacts-download]
+      '(menu-item "Download Remote Artifact…" glassmacs-r-artifacts-download
+                  :help "Explicit, size-bounded transfer to a local filename"))
+    (define-key menu [remote-artifacts-history]
+      '(menu-item "R Artifact History…" glassmacs-r-artifacts-list-history
+                  :help "List previews and their associated R session identities"))
     (define-key menu [start]
       '(menu-item "Start Another R Session" glassmacs-r-start-session))
+    (define-key menu [start-remote]
+      '(menu-item "New Remote R Console…" glassmacs-r-start-remote-session
+                  :help "Start independent ESS R on an SSH host"))
     (define-key menu [history]
       '(menu-item "Previous Command" comint-previous-input))
     (define-key menu [graphics-separator] menu-bar-separator)
@@ -187,8 +298,48 @@ comint's Break, Stop and Kill without modifying comint's shared map.")
   (let ((menu (make-sparse-keymap "R")))
     (define-key menu [list-sessions]
       '(menu-item "List R Sessions" glassmacs-r-list-sessions))
+    (define-key menu [manage-sessions]
+      '(menu-item "R Session Manager…" glassmacs-diagnostics-r-sessions))
+    (define-key menu [disconnected]
+      '(menu-item "Disconnected R Sessions…" glassmacs-r-list-disconnected-sessions
+                  :help "Inspect disconnected remote ESS sessions and uncertain commands"))
+    (define-key menu [durable-separator] menu-bar-separator)
+    (define-key menu [durable-submit]
+      '(menu-item "Submit Durable Remote Rscript Job…" glassmacs-r-jobs-submit
+                  :help "Run an explicit R script independently of interactive ESS"))
+    (define-key menu [durable-list]
+      '(menu-item "Durable Remote R Jobs…" glassmacs-r-jobs-list
+                  :help "Inspect saved remote Rscript jobs, including across restarts"))
+    (define-key menu [durable-status]
+      '(menu-item "Inspect Remote Job ID…" glassmacs-r-jobs-status
+                  :help "Read a server-side job status after restarting Glassmacs"))
+    (define-key menu [durable-refresh]
+      '(menu-item "Refresh Durable Job Status…" glassmacs-r-jobs-refresh
+                  :help "Query server-side job markers explicitly without retrying commands"))
+    (define-key menu [durable-cancel]
+      '(menu-item "Request Remote Job Cancellation…" glassmacs-r-jobs-request-cancel
+                  :help "Request cooperative server-side cancellation, without signalling a PID over SSH"))
+    (define-key menu [durable-logs]
+      '(menu-item "Open Remote Job Log…" glassmacs-r-jobs-open-log
+                  :help "View server-side stdout/stderr using TRAMP"))
+    (define-key menu [remote-artifacts-divider] menu-bar-separator)
+    (define-key menu [remote-artifacts-preview]
+      '(menu-item "Preview Remote Artifact…" glassmacs-r-artifacts-preview
+                  :help "Preview a bounded PNG/SVG/PDF or other supported research output"))
+    (define-key menu [remote-artifacts-from-session]
+      '(menu-item "Preview Artifact from R Session…" glassmacs-r-artifacts-preview-session
+                  :help "Use the selected remote ESS host and remember the R session"))
+    (define-key menu [remote-artifacts-download]
+      '(menu-item "Download Remote Artifact…" glassmacs-r-artifacts-download
+                  :help "Explicit, size-bounded transfer to a local filename"))
+    (define-key menu [remote-artifacts-history]
+      '(menu-item "R Artifact History…" glassmacs-r-artifacts-list-history
+                  :help "List previews and their associated R session identities"))
     (define-key menu [new-console]
-      '(menu-item "New R Console" glassmacs-r-new-console))
+      '(menu-item "New R Console (Link R Source)" glassmacs-r-new-console))
+    (define-key menu [remote-console]
+      '(menu-item "New Remote R Console…" glassmacs-r-start-remote-session
+                  :help "Start an independent ESS R session over SSH"))
     (define-key menu [switch-console]
       '(menu-item "Show R Console…" glassmacs-r-switch-console
                   :enable (glassmacs-r-ui--menu-has-session-p)))
@@ -238,7 +389,7 @@ Closing that help frame must not close or discard the source document."
     (glassmacs-run-paragraph "Run Paragraph" glassmacs-r-send-paragraph "next-page")
     (glassmacs-run-function "Run Function" glassmacs-r-send-function "jump-to")
     (glassmacs-run-buffer "Run Buffer" glassmacs-r-send-buffer "next-page")
-    (glassmacs-new-console "New R Console" glassmacs-r-new-console "open")
+    (glassmacs-new-console "New R Console and Link Document" glassmacs-r-new-console "open")
     (glassmacs-link-console "Link Console…" glassmacs-r-select-session "open")
     (glassmacs-show-console "Show Console" glassmacs-r-inspect-session "open")
     (glassmacs-queue "Queue" glassmacs-r-show-queue "index")
@@ -495,6 +646,13 @@ ESS's prompt and completion-cache state before calling `comint-send-input'."
     (define-key menu [directories]
       '(menu-item "Show File and Working Directories" glassmacs-r-inspect-directories
                   :enable t))
+    (define-key menu [insert-assignment]
+      '(menu-item "Insert <-" glassmacs-r-insert-assignment
+                  :enable (derived-mode-p 'ess-r-mode 'R-mode)))
+    (define-key menu [inspect-character]
+      '(menu-item "Inspect Character" glassmacs-characters-inspect-at-point))
+    (define-key menu [replace-character]
+      '(menu-item "Replace with Plain Text" glassmacs-characters-replace-at-point))
     (define-key menu [r-directory]
       '(menu-item "Ask R for getwd()" glassmacs-r-show-r-working-directory
                   :enable (glassmacs-r-ui--menu-has-session-p)))

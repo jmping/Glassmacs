@@ -11,6 +11,11 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'tabulated-list)
+(require 'button)
+(require 'glassmacs-menu)
+
+(defvar-local glassmacs-diagnostics-r-session-source nil
+  "Source buffer from which the R session manager was opened.")
 
 (defun glassmacs-diagnostics-r-session-summary ()
   "Return a read-only summary of registered local R sessions.
@@ -37,7 +42,7 @@ Do not include command text, process output, paths, or environment values."
 ;;; Read-only per-session R health overview.
 
 (defun glassmacs-diagnostics-r-session-rows ()
-  "Return tabulated rows for live R sessions without exposing R source."
+  "Return tabulated status rows for live R sessions."
   (when (require 'glassmacs-sessions nil t)
     (mapcar
      (lambda (session)
@@ -50,20 +55,92 @@ Do not include command text, process output, paths, or environment values."
                               ((glassmacs-sessions-ready-p session) "idle")
                               (t "waiting"))))
          (list (glassmacs-session-id session)
-               (vector (glassmacs-session-id session)
+               (vector (format "%s @ %s" (glassmacs-session-id session)
+                               (glassmacs-remote-execution-label
+                                (glassmacs-r-session-execution-identity session)))
                        activity
                        (if (glassmacs-session-paused session) "paused" "active")
                        (number-to-string (length pending))
-                       (number-to-string held)))))
+                       (number-to-string held)
+                       (or (glassmacs-session-display-label session) "")))))
      (glassmacs-sessions-live))))
+
+(defun glassmacs-diagnostics-r-session--source-summary ()
+  "Describe the originating document and its explicit target, without I/O."
+  (let ((source glassmacs-diagnostics-r-session-source))
+    (if (not (buffer-live-p source))
+        "Originating document: none (open the manager from a document to link it)\n"
+      (with-current-buffer source
+        (let* ((file buffer-file-name)
+               (directory (and file (file-name-directory file)))
+               (target glassmacs-r-target-session)
+               (session (and target (glassmacs-sessions-find target))))
+          (format "Document: %s\nDocument host: %s\nDocument directory: %s\nLinked R target: %s%s\n"
+                  (or file "(unsaved)")
+                  (glassmacs-r--host-description directory)
+                  (or directory "(unknown)")
+                  (or target "(none)")
+                  (if (and target (not (memq session (glassmacs-sessions-live))))
+                      " (not live)" "")))))))
+
+(defun glassmacs-diagnostics-r-session--button-action (id action)
+  "Perform ACTION on the exact live session ID associated with a row."
+  (let ((session (glassmacs-sessions-find id)))
+    (unless (and session (memq session (glassmacs-sessions-live)))
+      (user-error "R session %s is no longer live" id))
+    (pcase action
+      ('console
+       (let ((buffer (glassmacs-session-buffer session)))
+         (unless (buffer-live-p buffer) (user-error "The R console no longer exists"))
+         (glassmacs-r-display-console buffer)))
+      ('queue (glassmacs-r-show-queue session))
+      ('link (glassmacs-diagnostics-r-session--link session))
+      ('rename (glassmacs-diagnostics-r-session--rename session))
+      ('terminate (glassmacs-r-terminate-session session)))
+    (when (memq action '(link rename terminate))
+      (glassmacs-diagnostics-r-session-refresh))))
 
 (defun glassmacs-diagnostics-r-session-refresh ()
   "Refresh the R health overview from current in-memory session state."
   (interactive)
   (unless (derived-mode-p 'glassmacs-diagnostics-r-sessions-mode)
     (user-error "Not in the R session health overview"))
-  (setq tabulated-list-entries (glassmacs-diagnostics-r-session-rows))
-  (tabulated-list-print t))
+  (glassmacs-sessions-refresh)
+  (let ((inhibit-read-only t)
+        (manager (current-buffer))
+        (selected (tabulated-list-get-id))
+        selected-position)
+    (erase-buffer)
+    (insert (glassmacs-diagnostics-r-session--source-summary)
+            "\nConsole location is Emacs's directory, not R's getwd(). "
+            "Remote R is not established by this view.\n\n")
+    (dolist (row (glassmacs-diagnostics-r-session-rows))
+      (let* ((id (car row))
+             (values (cadr row))
+             (session (glassmacs-sessions-find id))
+             (directory (glassmacs-sessions--console-directory session))
+             (start (point)))
+        (when (equal id selected) (setq selected-position start))
+        (insert (format "%s  %s  %s  pending:%s  held:%s  %s\n"
+                        (aref values 0) (aref values 1) (aref values 2)
+                        (aref values 3) (aref values 4) (aref values 5)))
+        (insert (format "  Console host: %s\n  Console directory: %s\n  "
+                        (glassmacs-r--host-description directory)
+                        (or directory "(unknown)")))
+        (dolist (action '((console . "Console") (queue . "Queue")
+                          (link . "Link") (rename . "Rename")
+                          (terminate . "Terminate")))
+          (insert-text-button
+           (format "[%s]" (cdr action))
+           'follow-link t
+           'action (let ((id id) (operation (car action)))
+                     (lambda (_)
+                       (with-current-buffer manager
+                         (glassmacs-diagnostics-r-session--button-action id operation)))))
+          (insert " "))
+        (insert "\n\n")
+        (put-text-property start (point) 'tabulated-list-id id)))
+    (goto-char (or selected-position (point-min)))))
 
 (defun glassmacs-diagnostics-r-session-at-point ()
   "Resolve the live R session on the current overview row."
@@ -89,33 +166,138 @@ Do not include command text, process output, paths, or environment values."
       (user-error "The selected R console buffer no longer exists"))
     (glassmacs-r-display-console buffer)))
 
+(defun glassmacs-diagnostics-r-session--link (session)
+  "Link the manager's originating document to SESSION."
+  (let ((source glassmacs-diagnostics-r-session-source))
+    (unless (and (buffer-live-p source)
+                 (buffer-local-value 'buffer-file-name source))
+      (user-error "Open the session manager from a source document to link it"))
+    (with-current-buffer source
+      (glassmacs-r-select-session (glassmacs-session-id session)))))
+
+(defun glassmacs-diagnostics-r-session-link-source ()
+  "Link the originating document to the selected live session."
+  (interactive)
+  (glassmacs-diagnostics-r-session--link (glassmacs-diagnostics-r-session-at-point))
+  (glassmacs-diagnostics-r-session-refresh))
+
+(defun glassmacs-diagnostics-r-session--rename (session)
+  "Prompt for a label for SESSION."
+  (let ((label (read-string "R console label (empty clears): "
+                            (or (glassmacs-session-display-label session) ""))))
+    (glassmacs-r-rename-console session label)))
+
+(defun glassmacs-diagnostics-r-session-rename ()
+  "Rename the selected R console without changing its identity."
+  (interactive)
+  (glassmacs-diagnostics-r-session--rename (glassmacs-diagnostics-r-session-at-point))
+  (glassmacs-diagnostics-r-session-refresh))
+
+(defun glassmacs-diagnostics-r-session-terminate ()
+  "Ask before terminating the selected R session."
+  (interactive)
+  (glassmacs-r-terminate-session (glassmacs-diagnostics-r-session-at-point))
+  (glassmacs-diagnostics-r-session-refresh))
+
 (defvar glassmacs-diagnostics-r-sessions-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
+    (set-keymap-parent map special-mode-map)
     (define-key map (kbd "g") #'glassmacs-diagnostics-r-session-refresh)
     (define-key map (kbd "RET") #'glassmacs-diagnostics-r-session-open-queue)
     (define-key map (kbd "c") #'glassmacs-diagnostics-r-session-open-console)
+    (define-key map (kbd "l") #'glassmacs-diagnostics-r-session-link-source)
+    (define-key map (kbd "r") #'glassmacs-diagnostics-r-session-rename)
+    (define-key map (kbd "k") #'glassmacs-diagnostics-r-session-terminate)
     (define-key map (kbd "q") #'quit-window)
+    (let ((menu (make-sparse-keymap "Session")))
+      (define-key menu [refresh] '(menu-item "Refresh" glassmacs-diagnostics-r-session-refresh))
+      (define-key menu [terminate] '(menu-item "Terminate Session…" glassmacs-diagnostics-r-session-terminate))
+      (define-key menu [rename] '(menu-item "Rename Console…" glassmacs-diagnostics-r-session-rename))
+      (define-key menu [link] '(menu-item "Link Originating Document" glassmacs-diagnostics-r-session-link-source))
+      (define-key menu [queue] '(menu-item "Show Queue" glassmacs-diagnostics-r-session-open-queue))
+      (define-key menu [console] '(menu-item "Show Console" glassmacs-diagnostics-r-session-open-console))
+      (define-key map [menu-bar glassmacs-session-manager] (cons "Session" menu)))
     map)
   "Keymap for the R session health overview.")
 
-(define-derived-mode glassmacs-diagnostics-r-sessions-mode tabulated-list-mode
+(define-derived-mode glassmacs-diagnostics-r-sessions-mode special-mode
   "R-Health"
-  "Read-only R session health. RET opens queue; c opens console; g refreshes."
-  (setq tabulated-list-format
-        [("Session" 16 t) ("Activity" 10 t) ("Queue" 9 t)
-         ("Pending" 8 t) ("Held" 6 t)])
-  (setq tabulated-list-padding 2)
-  (tabulated-list-init-header))
+  "Manage selected live R sessions using the Session menu or keyboard."
+  (setq-local revert-buffer-function
+              (lambda (&rest _) (glassmacs-diagnostics-r-session-refresh))))
 
 (defun glassmacs-diagnostics-r-sessions ()
-  "Display live R session health with links to each console and queue.
-No command source, R output, filesystem path, or environment is shown."
+  "Manage live R sessions without displaying command source or output.
+The originating file buffer can be explicitly linked to a selected session."
   (interactive)
-  (let ((buffer (get-buffer-create "*Glassmacs R Health*")))
+  (let* ((base (or (buffer-base-buffer) (current-buffer)))
+         (source (and (buffer-local-value 'buffer-file-name base) base))
+        (buffer (get-buffer-create "*Glassmacs R Health*")))
     (with-current-buffer buffer
+      ;; Mode hooks may inspect the current directory (ESS package support,
+      ;; for example).  Establish a local directory before changing modes:
+      ;; a remote source must never trigger SSH merely by opening R Health.
+      (setq-local default-directory (file-name-as-directory
+                                     (expand-file-name "~")))
       (glassmacs-diagnostics-r-sessions-mode)
+      (setq-local default-directory (file-name-as-directory
+                                     (expand-file-name "~")))
+      (setq-local glassmacs-diagnostics-r-session-source source)
       (glassmacs-diagnostics-r-session-refresh))
+    (glassmacs-menu-display-utility buffer)))
+
+;; EP-01: report observed runtime capabilities, not release certification.
+(defun glassmacs-build-capabilities ()
+  "Return an alist of runtime observations without paths or environment data.
+No compiler, external program, network operation or GUI probe is run.
+An available API is not evidence of a successful end-to-end workflow."
+  (let ((features (split-string (or system-configuration-features "") " " t)))
+    (cl-labels ((probe (fn &rest args)
+                  (if (not (fboundp fn)) "unavailable"
+                    (condition-case nil
+                        (if (apply fn args) "available" "unavailable")
+                      (error "probe-error"))))
+                (flag (name)
+                  (if (member name features) "advertised" "not-advertised")))
+      (list
+       (cons 'emacs-version emacs-version)
+       (cons 'system-type (symbol-name system-type))
+       (cons 'architecture (car (split-string system-configuration "-")))
+       (cons 'window-system (if window-system (symbol-name window-system) "none"))
+       (cons 'build-features (sort (copy-sequence features) #'string-lessp))
+       (cons 'native-compilation (probe 'native-comp-available-p))
+       (cons 'native-jit (if (bound-and-true-p native-comp-jit-compilation) "enabled" "disabled"))
+       (cons 'native-trampolines (if (bound-and-true-p native-comp-enable-subr-trampolines) "enabled" "disabled"))
+       (cons 'tree-sitter (probe 'treesit-available-p))
+       (cons 'sqlite (probe 'sqlite-available-p))
+       (cons 'gnutls (probe 'gnutls-available-p))
+       (cons 'svg (flag "RSVG"))
+       (cons 'xml (flag "LIBXML2"))
+       (cons 'json (if (fboundp 'json-parse-string) "api-present" "unavailable"))
+       (cons 'dynamic-modules (if (fboundp 'module-load) "api-present" "unavailable"))
+       (cons 'xwidgets (flag "XWIDGETS"))
+       (cons 'system-appearance-hook (if (boundp 'ns-system-appearance-change-functions) "api-present" "unavailable"))
+       (cons 'color-management (flag "LCMS2"))))))
+
+(defun glassmacs-build-capabilities-json ()
+  "Return the runtime capability inventory as JSON, suitable for batch output."
+  (require 'json)
+  (let ((json-encoding-pretty-print t))
+    (json-encode (mapcar (lambda (entry)
+                           (if (eq (car entry) 'build-features)
+                               (cons (car entry) (vconcat (cdr entry)))
+                             entry))
+                         (glassmacs-build-capabilities)))))
+
+(defun glassmacs-show-build-capabilities ()
+  "Display a read-only runtime capability inventory."
+  (interactive)
+  (let ((buffer (get-buffer-create "*Glassmacs Build Capabilities*")))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (glassmacs-build-capabilities-json) "\n")
+        (special-mode)))
     (display-buffer buffer)))
 
 (defun glassmacs-diagnostics ()
@@ -142,6 +324,7 @@ No command source, R output, filesystem path, or environment is shown."
                  (if (locate-library "ess-site") "available" "not found")
                  (if (executable-find "R") "available" "not found")
                  (if (executable-find "Rscript") "available" "not found"))
+         "Build capabilities: M-x glassmacs-show-build-capabilities\n\n"
          (glassmacs-diagnostics-r-session-summary)
          "Open the per-session overview: M-x glassmacs-diagnostics-r-sessions\n"
          "\nGraphics guidance:\n"

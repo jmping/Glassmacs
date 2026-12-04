@@ -37,8 +37,18 @@ fi
   -l "$root/tests/test-glassmacs-editing.el" \
   -l "$root/tests/test-glassmacs-latex.el" \
   -l "$root/tests/test-glassmacs-spelling.el" \
+  -l "$root/tests/test-glassmacs-characters.el" \
+  -l "$root/tests/test-glassmacs-r-semantic.el" \
+  -l "$root/tests/test-glassmacs-sharing.el" \
+  -l "$root/tests/test-glassmacs-native.el" \
+  -l "$root/tests/test-glassmacs-file-lifecycle.el" \
+  -l "$root/tests/test-glassmacs-appearance.el" \
   -l "$root/tests/test-glassmacs-workspace.el" \
   -l "$root/tests/test-glassmacs-documents.el" \
+  -l "$root/tests/test-glassmacs-document-jobs.el" \
+  -l "$root/tests/test-glassmacs-document-local.el" \
+  -l "$root/tests/test-glassmacs-document-acceptance.el" \
+  -l "$root/tests/test-glassmacs-document-history.el" \
   -l "$root/tests/test-glassmacs-chunks.el" \
   -l "$root/tests/test-glassmacs-polymode.el" \
   -f ert-run-tests-batch-and-exit

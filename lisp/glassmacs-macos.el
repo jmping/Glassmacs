@@ -2,23 +2,43 @@
 
 (require 'cl-lib)
 (require 'glassmacs-frames)
+(require 'glassmacs-native)
+(require 'glassmacs-file-lifecycle)
 
 (defvar glassmacs--hidden-final-frame nil
   "The final macOS graphical frame hidden to keep Glassmacs running.")
 
 (defun glassmacs--show-hidden-final-frame ()
-  "Show the retained final frame, returning non-nil when it is live."
+  "Restore the retained final frame; report success only if visible.
+If the Cocoa show operation fails, retain the frame so the reopen
+caller can create a replacement instead of claiming a hidden success."
   (let ((frame glassmacs--hidden-final-frame))
     (cond
      ((not (frame-live-p frame))
       (setq glassmacs--hidden-final-frame nil)
       nil)
      (t
-      (setq glassmacs--hidden-final-frame nil)
+      ;; A closed fullscreen Cocoa frame can remain hidden even after
+      ;; make-frame-visible; restore it to windowed mode before showing.
+      (when (and (framep frame)
+                 (frame-parameter frame 'fullscreen)
+                 (not (eq (frame-visible-p frame) t)))
+        (set-frame-parameter frame 'fullscreen nil))
       (unless (eq (frame-visible-p frame) t)
         (make-frame-visible frame))
-      (select-frame-set-input-focus frame)
-      t))))
+      (when (eq (frame-visible-p frame) t)
+        ;; Focus is a separate Cocoa operation and can fail even though the
+        ;; retained frame is visible.  Do not keep the frame marked hidden in
+        ;; that case or create a redundant replacement.
+        (setq glassmacs--hidden-final-frame nil)
+        (condition-case err
+            (select-frame-set-input-focus frame)
+          (error
+           (display-warning 'glassmacs
+                            (format "Reopened frame is visible but could not gain focus: %s"
+                                    (error-message-string err))
+                            :warning)))
+        t)))))
 
 (defun glassmacs--macos-graphical-frames ()
   "Return live graphical frames in the current macOS Emacs process."
@@ -120,12 +140,14 @@ for a distinct untitled buffer."
   (interactive)
   (unless (and (eq system-type 'darwin)
                (glassmacs--show-hidden-final-frame))
+    ;; Do not treat the retained frame's liveness as visibility: the
+    ;; fallback must create a usable window if Cocoa failed to reveal it.
     (make-frame-command)))
 
 (defun glassmacs-open-preferences ()
-  "Open the Glassmacs Customize group."
+  "Open categorized Glassmacs preferences."
   (interactive)
-  (customize-group 'glassmacs))
+  (glassmacs-preferences))
 
 (defun glassmacs--install-native-preferences-command ()
   "Route Cocoa's native Preferences item to Glassmacs settings."
@@ -135,14 +157,8 @@ for a distinct untitled buffer."
 (defun glassmacs-reveal-in-finder ()
   "Reveal the current local file in Finder."
   (interactive)
-  (unless (and buffer-file-name (not (file-remote-p buffer-file-name)))
-    (user-error "Visit a local file before revealing it in Finder"))
-  (unless (file-exists-p buffer-file-name)
-    (user-error "Save this file before revealing it in Finder"))
-  (unless (and (eq system-type 'darwin) (executable-find "open"))
-    (user-error "Finder integration is available only on macOS"))
-  (unless (equal 0 (call-process "open" nil nil nil "-R" (expand-file-name buffer-file-name)))
-    (user-error "Finder could not reveal this file")))
+  (glassmacs-native--require-mac)
+  (glassmacs-native--run-open "-R" (glassmacs-native--local-file)))
 
 (defun glassmacs-select-opening-new-frame ()
   "Open documents in new frames." (interactive)
@@ -219,9 +235,59 @@ does not provide a native macOS print dialog."
         '(menu-item "Check Document Spelling…" glassmacs-check-spelling
                     :help "Review misspelled words; nothing changes unless you pick a correction"))
       (define-key glassmacs-menu [spell-while-typing]
-        '(menu-item "Check Spelling While Typing" glassmacs-toggle-spell-checking
+        '(menu-item "Check Spelling by Default" glassmacs-toggle-spell-checking
                     :button (:toggle . glassmacs-check-spelling-while-typing)
                     :help "Underline misspelled words in prose; never changes text"))
+      (define-key glassmacs-menu [buffer-spelling]
+        '(menu-item "Check Spelling in This Buffer" glassmacs-toggle-buffer-spelling
+                    :enable (glassmacs-spelling--prose-p)
+                    :button (:toggle . (bound-and-true-p flyspell-mode))))
+      (define-key glassmacs-menu [reset-buffer-spelling]
+        '(menu-item "Use Default Spelling in This Buffer" glassmacs-reset-buffer-spelling
+                    :enable (glassmacs-spelling--prose-p)))
+      ;; Upstream Cocoa GNU Emacs already supplies its application Services
+      ;; menu.  Explain/discover it instead of adding a second provider.
+      (let ((appearance-menu (make-sparse-keymap "Appearance")))
+        (define-key glassmacs-menu [appearance] appearance-menu)
+        (define-key appearance-menu [system]
+          '(menu-item "Follow macOS Appearance" glassmacs-appearance-follow-system
+                      :button (:radio . (eq glassmacs-appearance-policy 'system))
+                      :help "Follow macOS light/dark appearance when using Glassmacs themes"))
+        (define-key appearance-menu [manual]
+          '(menu-item "Preserve Current Emacs Theme" glassmacs-appearance-use-manual
+                      :button (:radio . (eq glassmacs-appearance-policy 'manual))
+                      :help "Never automatically replace the current Emacs theme"))
+        (define-key appearance-menu [light]
+          '(menu-item "Glassmacs Light" glassmacs-appearance-use-light
+                      :button (:radio . (eq glassmacs-appearance-policy 'light))))
+        (define-key appearance-menu [dark]
+          '(menu-item "Glassmacs Dark" glassmacs-appearance-use-dark
+                      :button (:radio . (eq glassmacs-appearance-policy 'dark))))
+        (glassmacs-menu-install-dynamic-keys appearance-menu))
+      (define-key glassmacs-menu [drag-drop-help]
+        '(menu-item "About Drag & Drop…" glassmacs-native-drag-drop-help
+                    :help "Explain upstream Emacs Finder drops and literal text handling"))
+      (define-key glassmacs-menu [native-services-help]
+        '(menu-item "About macOS Services…" glassmacs-macos-services-help
+                    :help "Discover the upstream Emacs Services menu and commands"))
+      (let ((share-menu (make-sparse-keymap "Share")))
+        (define-key share-menu [selection]
+          '(menu-item "Share Selected Text…" glassmacs-share-selection
+                      :enable (and (glassmacs-sharing--available-p) (use-region-p))
+                      :help "Open the macOS Share sheet for selected text only"))
+        (define-key share-menu [document]
+          '(menu-item "Share Saved Document…" glassmacs-share-document
+                      :enable (and (glassmacs-sharing--available-p)
+                                   buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Share an existing saved local file; never save automatically"))
+        ;; File > Share follows the macOS menu convention.  A fallback
+        ;; remains available if an upstream build has no File menu.
+        (if (keymapp file-menu)
+            (define-key file-menu [glassmacs-share] share-menu)
+          (define-key glassmacs-menu [share] share-menu))
+        (glassmacs-menu-install-dynamic-keys share-menu))
       (define-key glassmacs-menu [install-packages]
         '(menu-item "Install R & Document Packages…"
                     glassmacs-install-optional-packages
@@ -253,12 +319,47 @@ does not provide a native macOS print dialog."
                     :button (:toggle . glassmacs-right-option-types-characters)))
       (define-key global-map [menu-bar glassmacs] glassmacs-menu)
       (when (keymapp file-menu)
+        (define-key file-menu [glassmacs-rename-document]
+          '(menu-item "Rename Saved Document…" glassmacs-file-lifecycle-rename
+                      :enable (and buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Rename local saved document without replacing another file"))
+        (define-key file-menu [glassmacs-move-document]
+          '(menu-item "Move Saved Document…" glassmacs-file-lifecycle-move
+                      :enable (and buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Move the visited file without overwriting or saving edits"))
         (define-key file-menu [glassmacs-reveal-in-finder]
           '(menu-item "Reveal in Finder" glassmacs-reveal-in-finder
                       :enable (and buffer-file-name
                                    (not (file-remote-p buffer-file-name)))))
         (define-key file-menu [glassmacs-print-document]
-          '(menu-item "Print Document…" glassmacs-print-document))
+          '(menu-item "Print Document (Emacs Spooler)…" glassmacs-print-document))
+        (define-key file-menu [glassmacs-print-native]
+          '(menu-item "Print Saved PDF (macOS)…" glassmacs-native-print-saved-file
+                      :enable (glassmacs-native-print-available-p)
+                      :help "Open the system Print/PDF dialog for an existing saved PDF"))
+        (define-key file-menu [glassmacs-open-default]
+          '(menu-item "Open in Default App" glassmacs-open-in-default-app
+                      :enable (and buffer-file-name (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))))
+        (define-key file-menu [glassmacs-open-with]
+          '(menu-item "Open With Application…" glassmacs-open-with-application
+                      :enable (and buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Choose an installed .app for the unchanged saved file"))
+        (define-key file-menu [glassmacs-quick-look]
+          '(menu-item "Quick Look Saved Document…" glassmacs-quick-look-document
+                      :enable (and buffer-file-name
+                                   (not (file-remote-p buffer-file-name))
+                                   (not (buffer-modified-p)))
+                      :help "Preview an unchanged local file with macOS Quick Look"))
+        (define-key file-menu [glassmacs-copy-path]
+          '(menu-item "Copy File Path" glassmacs-copy-file-path
+                      :enable (and buffer-file-name (not (file-remote-p buffer-file-name)))))
         ;; Recent-file commands belong to one submenu; New Window belongs
         ;; in Window, not alongside document creation in File.
         (define-key recent-menu [open]
@@ -281,13 +382,25 @@ does not provide a native macOS print dialog."
         '(menu-item "Show Open Document…" glassmacs-focus-open-document
                     :help "Focus an existing document window or tab without replacing another document")
         'glassmacs-new-window)
+      (let ((edit-menu (lookup-key global-map [menu-bar edit])))
+        (when (keymapp edit-menu)
+          (define-key edit-menu [glassmacs-copy-plain]
+            '(menu-item "Copy as Plain Text" glassmacs-copy-selection-plain
+                        :enable (use-region-p)))
+          (define-key edit-menu [glassmacs-paste-plain]
+            '(menu-item "Paste as Plain Text" glassmacs-paste-plain))
+          (glassmacs-menu-install-dynamic-keys
+           edit-menu '(glassmacs-copy-plain glassmacs-paste-plain))))
       (glassmacs-menu-install-dynamic-keys glassmacs-menu)
       (glassmacs-menu-install-dynamic-keys recent-menu)
       (glassmacs-menu-install-dynamic-keys
        window-menu '(glassmacs-new-window glassmacs-focus-open-document))
       (when (keymapp file-menu)
         (glassmacs-menu-install-dynamic-keys
-         file-menu '(glassmacs-reveal-in-finder glassmacs-print-document))))))
+         file-menu '(glassmacs-rename-document glassmacs-move-document
+                     glassmacs-reveal-in-finder glassmacs-print-document
+                     glassmacs-print-native glassmacs-open-default glassmacs-open-with
+                     glassmacs-quick-look glassmacs-copy-path))))))
 
 (defun glassmacs--install-macos-menus-for-frame (&optional frame)
   "Install macOS menu entries when FRAME is graphical."
@@ -304,6 +417,13 @@ does not provide a native macOS print dialog."
   "Route Cocoa's native new-frame event to `glassmacs-reopen'."
   (when (eq system-type 'darwin)
     (define-key global-map [ns-new-frame] #'glassmacs-reopen)))
+
+(defun glassmacs--install-native-quit-event-handler ()
+  "Make Cocoa's quit event use Glassmacs's reviewed quit path.
+This preserves the Save/Discard/Cancel transaction for Dock and native
+application menu quits, not only Command-Q in the Hybrid key profile."
+  (when (eq system-type 'darwin)
+    (define-key global-map [ns-power-off] #'glassmacs-recovery-quit)))
 
 (defun glassmacs--load-native-reopen-bridge ()
   "Load the bundled Cocoa application-reopen callback when available.
@@ -353,9 +473,11 @@ Return non-nil only when the module was loaded."
               #'glassmacs--reveal-frame-after-windowless-command)
     (with-eval-after-load 'ns-win
       (glassmacs--install-reopen-event-handler)
+      (glassmacs--install-native-quit-event-handler)
       (glassmacs--install-native-preferences-command))
     (when (featurep 'ns-win)
       (glassmacs--install-reopen-event-handler)
+      (glassmacs--install-native-quit-event-handler)
       (glassmacs--install-native-preferences-command))
     (glassmacs--load-native-reopen-bridge)
     (add-hook 'after-make-frame-functions
