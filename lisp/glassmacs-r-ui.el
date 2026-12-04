@@ -55,6 +55,16 @@ these same commands, so they cannot disagree about the queue."
 
 (defvar glassmacs-r-ui-source-menu
   (let ((menu (make-sparse-keymap "R")))
+    (define-key menu [semantic-review]
+      '(menu-item "Review Static R Column Names" glassmacs-r-semantic-review-source
+                  :enable (and (not (buffer-base-buffer)) (not (buffer-narrowed-p))
+                               (not (file-remote-p default-directory)))))
+    (define-key menu [semantic-typos]
+      '(menu-item "Identifier Suggestions" glassmacs-r-semantic-toggle-typos
+                  :button (:toggle . glassmacs-r-semantic-typos)))
+    (define-key menu [semantic-shadow]
+      '(menu-item "Competing Bindings" glassmacs-r-semantic-toggle-shadowing
+                  :button (:toggle . glassmacs-r-semantic-shadowing)))
     (define-key menu [assignment-toggle]
       '(menu-item "Aquamacs - Key Inserts <-"
                   glassmacs-r-assignment-mode

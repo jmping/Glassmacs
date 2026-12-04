@@ -146,5 +146,86 @@ Reject stale evidence and invalid spans."
   (setq glassmacs-r-semantic-shadowing (not glassmacs-r-semantic-shadowing))
   (glassmacs-r-semantic-clear))
 
+
+(defconst glassmacs-r-semantic--parser
+  (expand-file-name "glassmacs-r-source-review.R"
+                    (file-name-directory (or load-file-name buffer-file-name)))
+  "Bundled parser, never resolved from the user's project.")
+
+(defun glassmacs-r-semantic--parse-rows (rows)
+  "Decode parser output, accepting only exact source spans."
+  (let (refs)
+    (dolist (row (split-string rows "\n" t))
+      (let ((fields (split-string row "\t")))
+        (when (and (= (length fields) 6)
+                   (cl-every (lambda (x) (string-match-p "^[0-9]+$" x))
+                             (cl-subseq fields 0 3))
+                   (member (nth 4 fields) '("column-only" "column-first")))
+          (let ((line (string-to-number (nth 0 fields)))
+                (first (string-to-number (nth 1 fields)))
+                (last (string-to-number (nth 2 fields)))
+                (name (nth 3 fields)))
+            (save-excursion
+              (goto-char (point-min))
+              (when (and (> line 0) (> first 0) (>= last first)
+                         (= 0 (forward-line (1- line))))
+                (let ((start (+ (point) (1- first)))
+                      (end (+ (point) last)))
+                  (when (and (<= end (line-end-position))
+                             (equal name (buffer-substring-no-properties start end)))
+                    (push (list :start start :end end :name name
+                                :scope (if (equal (nth 4 fields) "column-only")
+                                           'column-only 'column-first)
+                                :columns (split-string (nth 5 fields) "," t))
+                          refs)))))))))
+    (nreverse refs)))
+
+(defun glassmacs-r-semantic-review-source ()
+  "Review static columns without executing source or querying a session.
+Only direct column references receive static suggestions; data masks require
+verified runtime evidence."
+  (interactive)
+  (unless (and (derived-mode-p 'ess-r-mode 'R-mode)
+               (not (buffer-base-buffer)) (not (buffer-narrowed-p))
+               (not (file-remote-p default-directory)))
+    (user-error "Review requires an unrestricted local R source buffer"))
+  (when (> (buffer-size) 200000)
+    (user-error "Source exceeds bounded review size"))
+  (let ((exe (executable-find "Rscript"))
+        (output (generate-new-buffer " *glassmacs-r-source-review*"))
+        (tick (buffer-chars-modified-tick))
+        (default-directory temporary-file-directory))
+    (unwind-protect
+        (progn
+          (unless (and exe (file-readable-p glassmacs-r-semantic--parser))
+            (user-error "Rscript or bundled parser unavailable"))
+          (glassmacs-r-semantic-clear)
+          (let ((status (call-process-region
+                         (point-min) (point-max) exe nil output nil
+                         "--vanilla" glassmacs-r-semantic--parser)))
+            (unless (and (equal status 0) (= tick (buffer-chars-modified-tick)))
+              (user-error "Source review failed or source changed"))
+            (let ((rows (with-current-buffer output (buffer-string))))
+              (when (> (length rows) 500000)
+                (user-error "Source review output exceeds limit"))
+              (dolist (ref (glassmacs-r-semantic--parse-rows rows))
+                (when (eq (plist-get ref :scope) 'column-only)
+                  (let ((result (glassmacs-r-semantic-resolve
+                                 (plist-get ref :name) nil
+                                 (plist-get ref :columns) nil 'column-only)))
+                    (when result
+                      (let ((ov (make-overlay (plist-get ref :start)
+                                              (plist-get ref :end) nil t nil)))
+                        (overlay-put ov 'face 'glassmacs-r-semantic-typo)
+                        (overlay-put ov 'help-echo
+                                     (format "Static schema candidate (not runtime verified): %s"
+                                             (plist-get result :suggestion)))
+                        (overlay-put ov 'evaporate t)
+                        (push ov glassmacs-r-semantic--overlays)))))))
+          (add-hook 'after-change-functions #'glassmacs-r-semantic-clear nil t)
+          (message "Static column review: %d suggestion(s); no source executed"
+                   (length glassmacs-r-semantic--overlays)))
+      (kill-buffer output)))))
+
 (provide 'glassmacs-r-semantic)
 ;;; glassmacs-r-semantic.el ends here
