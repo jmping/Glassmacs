@@ -267,4 +267,35 @@ column" "GLASSMACS_SCHEMA_END")
     (insert "base::transform(survey, one=income, two=one)\n")
     (should-not (glassmacs-r-semantic--source-references))))
 
+
+(ert-deftest glassmacs-r-semantic-manual-global-candidate-does-not-edit ()
+  (let ((p (make-process :name "semantic-manual-r"
+                         :command '("cat") :connection-type 'pipe :noquery t)))
+    (unwind-protect
+        (with-temp-buffer
+          (setq major-mode 'ess-r-mode)
+          (setq-local glassmacs-r-target-session "manual")
+          (insert "incom")
+          (goto-char 3)
+          (let ((session (glassmacs-session--make :id "manual" :process p)))
+            (cl-letf (((symbol-function 'glassmacs-sessions-find)
+                       (lambda (_) session))
+                      ((symbol-function 'glassmacs-r-session-remote-p)
+                       (lambda (_) nil))
+                      ((symbol-function 'glassmacs-queue-running)
+                       (lambda (_) nil))
+                      ((symbol-function 'glassmacs-queue-pending)
+                       (lambda (_) nil))
+                      ((symbol-function 'glassmacs-r-semantic--inventory)
+                       (lambda (_) '("income"))))
+              (glassmacs-r-semantic-suggest-global-name-at-point)
+              (should (equal (buffer-string) "incom"))
+              (should (= (length glassmacs-r-semantic--overlays) 1))
+              (should (equal
+                       (overlay-get (car glassmacs-r-semantic--overlays)
+                                    'glassmacs-suggestion) "income"))
+              (insert "x")
+              (should-not glassmacs-r-semantic--overlays))))
+      (delete-process p))))
+
 (provide 'test-glassmacs-r-semantic)
