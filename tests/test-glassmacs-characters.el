@@ -131,4 +131,13 @@
       (glassmacs-r-insert-assignment-or-hyphen))
     (should (equal (buffer-string) "<-x<-"))))
 
+(ert-deftest glassmacs-r-assignment-preserves-explicit-operators ()
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (dolist (prefix '("<" "<<"))
+      (erase-buffer)
+      (insert prefix)
+      (glassmacs-r-insert-assignment-or-hyphen)
+      (should (equal (buffer-string) (concat prefix "-"))))))
+
 (provide 'test-glassmacs-characters)
