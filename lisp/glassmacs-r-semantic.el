@@ -163,7 +163,7 @@ Reject stale evidence and invalid spans."
   (let (refs)
     (dolist (row (split-string rows "\n" t))
       (let ((fields (split-string row "\t")))
-        (when (and (= (length fields) 6)
+        (when (and (memq (length fields) '(6 7))
                    (cl-every (lambda (x) (string-match-p "^[0-9]+$" x))
                              (cl-subseq fields 0 3))
                    (member (nth 4 fields) '("column-only" "column-first")))
@@ -182,7 +182,11 @@ Reject stale evidence and invalid spans."
                     (push (list :start start :end end :name name
                                 :scope (if (equal (nth 4 fields) "column-only")
                                            'column-only 'column-first)
-                                :columns (split-string (nth 5 fields) "," t))
+                                :columns (unless (equal (nth 5 fields) "-")
+                                           (split-string (nth 5 fields) "," t))
+                                :dataset (unless (or (= (length fields) 6)
+                                                     (equal (nth 6 fields) "-"))
+                                           (nth 6 fields)))
                           refs)))))))))
     (nreverse refs)))
 
@@ -219,7 +223,8 @@ Reject stale evidence and invalid spans."
   (interactive)
   (glassmacs-r-semantic-clear)
   (dolist (ref (glassmacs-r-semantic--source-references))
-    (when (eq (plist-get ref :scope) 'column-only)
+    (when (and (eq (plist-get ref :scope) 'column-only)
+               (plist-get ref :columns))
       (let ((result (glassmacs-r-semantic-resolve
                      (plist-get ref :name) nil
                      (plist-get ref :columns) nil 'column-only)))
