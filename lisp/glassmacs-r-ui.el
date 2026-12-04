@@ -55,6 +55,8 @@ these same commands, so they cannot disagree about the queue."
 
 (defvar glassmacs-r-ui-source-menu
   (let ((menu (make-sparse-keymap "R")))
+    (define-key menu [semantic-global-suggestion]
+      '(menu-item "Suggest Global R Name at Point…" glassmacs-r-semantic-suggest-global-name-at-point))
     (define-key menu [semantic-runtime]
       '(menu-item "Review R Names After Full Run…" glassmacs-r-semantic-review-runtime))
     (define-key menu [semantic-replace]

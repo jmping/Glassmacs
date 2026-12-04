@@ -857,3 +857,11 @@ An edit, linked-session change, ESS command, or direct console input
 invalidates the current runtime snapshot. This does not automatically report
 missing objects anywhere on the R search path; independent success evidence
 and complete binding scope are not available from the ordinary queue.
+
+**Manual object-name lookup.** **R → Suggest Global R Name at Point…** reads
+only existing global binding names from an explicitly linked, idle local
+session. It offers a unique near-match as a nonmutating overlay; use the
+separate Apply Identifier Suggestion command to confirm replacement.
+This is not an assertion that R encountered an unresolved-object error.
+Function-local variables, imported package bindings and data masks are not
+fully represented by the global inventory. Ambiguous names abstain.
