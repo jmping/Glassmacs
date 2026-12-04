@@ -256,7 +256,8 @@ Reject stale evidence and invalid spans."
 
 (defun glassmacs-r-semantic--console-input (&rest _)
   "Invalidate evidence when native console input is submitted."
-  (glassmacs-r-semantic-invalidate-process (get-buffer-process (current-buffer))))
+  (glassmacs-r-semantic-invalidate-process (get-buffer-process (current-buffer)))
+  t)
 
 (defun glassmacs-r-semantic--watch-console ()
   "Observe native comint submissions without changing their contents."
