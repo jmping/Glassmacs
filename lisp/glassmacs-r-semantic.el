@@ -135,8 +135,9 @@ Reject stale evidence and invalid spans."
                                             'glassmacs-r-semantic-typo))
                 (overlay-put overlay 'help-echo
                              (if shadow
-                                 (format "%s: column takes precedence over enclosing binding" name)
+                                 (format "%s: possible column/environment collision (static schema, user-confirmed run)" name)
                                (format "Possible identifier typo: %s" (plist-get result :suggestion))))
+                (overlay-put overlay 'glassmacs-suggestion (plist-get result :suggestion))
                 (overlay-put overlay 'evaporate t)
                 (push overlay glassmacs-r-semantic--overlays)))))))))
 
@@ -185,11 +186,9 @@ Reject stale evidence and invalid spans."
                           refs)))))))))
     (nreverse refs)))
 
-(defun glassmacs-r-semantic-review-source ()
-  "Review static columns without executing source or querying a session.
-Only direct column references receive static suggestions; data masks require
-verified runtime evidence."
-  (interactive)
+
+(defun glassmacs-r-semantic--source-references ()
+  "Parse the exact local source revision without executing it."
   (unless (and (derived-mode-p 'ess-r-mode 'R-mode)
                (not (buffer-base-buffer)) (not (buffer-narrowed-p))
                (not (file-remote-p default-directory)))
@@ -204,7 +203,6 @@ verified runtime evidence."
         (progn
           (unless (and exe (file-readable-p glassmacs-r-semantic--parser))
             (user-error "Rscript or bundled parser unavailable"))
-          (glassmacs-r-semantic-clear)
           (let ((status (call-process-region
                          (point-min) (point-max) exe nil output nil
                          "--vanilla" glassmacs-r-semantic--parser)))
@@ -213,25 +211,31 @@ verified runtime evidence."
             (let ((rows (with-current-buffer output (buffer-string))))
               (when (> (length rows) 500000)
                 (user-error "Source review output exceeds limit"))
-              (dolist (ref (glassmacs-r-semantic--parse-rows rows))
-                (when (eq (plist-get ref :scope) 'column-only)
-                  (let ((result (glassmacs-r-semantic-resolve
-                                 (plist-get ref :name) nil
-                                 (plist-get ref :columns) nil 'column-only)))
-                    (when result
-                      (let ((ov (make-overlay (plist-get ref :start)
-                                              (plist-get ref :end) nil t nil)))
-                        (overlay-put ov 'face 'glassmacs-r-semantic-typo)
-                        (overlay-put ov 'help-echo
-                                     (format "Static schema candidate (not runtime verified): %s"
-                                             (plist-get result :suggestion)))
-                        (overlay-put ov 'evaporate t)
-                        (push ov glassmacs-r-semantic--overlays)))))))
-          (add-hook 'after-change-functions #'glassmacs-r-semantic-clear nil t)
-          (message "Static column review: %d suggestion(s); no source executed"
-                   (length glassmacs-r-semantic--overlays)))
-      (kill-buffer output)))))
+              (glassmacs-r-semantic--parse-rows rows))))
+      (kill-buffer output))))
 
+(defun glassmacs-r-semantic-review-source ()
+  "Review static column names without executing source or querying R."
+  (interactive)
+  (glassmacs-r-semantic-clear)
+  (dolist (ref (glassmacs-r-semantic--source-references))
+    (when (eq (plist-get ref :scope) 'column-only)
+      (let ((result (glassmacs-r-semantic-resolve
+                     (plist-get ref :name) nil
+                     (plist-get ref :columns) nil 'column-only)))
+        (when result
+          (let ((ov (make-overlay (plist-get ref :start)
+                                  (plist-get ref :end) nil t nil)))
+            (overlay-put ov 'face 'glassmacs-r-semantic-typo)
+            (overlay-put ov 'help-echo
+                         (format "Static schema candidate (not runtime verified): %s"
+                                 (plist-get result :suggestion)))
+            (overlay-put ov 'glassmacs-suggestion (plist-get result :suggestion))
+            (overlay-put ov 'evaporate t)
+            (push ov glassmacs-r-semantic--overlays))))))
+  (add-hook 'after-change-functions #'glassmacs-r-semantic-clear nil t)
+  (message "Static column review: %d suggestion(s); no source executed"
+           (length glassmacs-r-semantic--overlays)))
 
 (defun glassmacs-r-semantic-invalidate-process (process)
   "Invalidate all evidence associated with PROCESS before further input."
@@ -261,6 +265,104 @@ verified runtime evidence."
 
 (add-hook 'inferior-ess-mode-hook #'glassmacs-r-semantic--watch-console)
 (add-hook 'inferior-ess-r-mode-hook #'glassmacs-r-semantic--watch-console)
+
+
+(defconst glassmacs-r-semantic--inventory-command
+  (concat "base::local({ e <- base::globalenv(); "
+          "n <- base::ls(envir=e, all.names=TRUE); "
+          "if (base::length(n) > 5000L) base::stop('Inventory too large'); "
+          "base::print(base::c('GLASSMACS_NAMES_BEGIN', n, 'GLASSMACS_NAMES_END'), "
+          "max=1000000L) })\n")
+  "Read binding names only; do not retrieve values or force promises.")
+
+(defun glassmacs-r-semantic--inventory (process)
+  "Return complete global binding names from idle local PROCESS or signal."
+  (unless (fboundp 'ess-get-words-from-vector)
+    (user-error "ESS name inventory unavailable"))
+  (let ((names (ess-get-words-from-vector
+                glassmacs-r-semantic--inventory-command nil nil process 10)))
+    (unless (and (listp names) (equal (car names) "GLASSMACS_NAMES_BEGIN")
+                 (equal (car (last names)) "GLASSMACS_NAMES_END")
+                 (<= 2 (length names) 5002))
+      (user-error "Incomplete R binding inventory"))
+    (butlast (cdr names))))
+
+(defun glassmacs-r-semantic--whole-entry-p (entry session source)
+  "Check exact full-buffer submission and final queue state, not success."
+  (and entry
+       (equal (glassmacs-entry-session-id entry) (glassmacs-session-id session))
+       (eq (glassmacs-entry-state entry) 'completed)
+       (eq (plist-get (glassmacs-entry-origin entry) :operation) 'buffer)
+       (equal (plist-get (glassmacs-entry-origin entry) :buffer) (buffer-name))
+       (equal (glassmacs-entry-source entry) source)))
+
+(defun glassmacs-r-semantic-review-runtime ()
+  "Review against an explicitly confirmed whole-buffer run.
+The queue returning to the prompt does not prove success. Require the
+user to confirm the outcome; never execute or rerun the source here.
+Only known static column references and positive competing bindings
+are reported. Absence from the global inventory is not proof of absence
+from the full R search path."
+  (interactive)
+  (glassmacs-r-semantic-clear)
+  (let* ((refs (glassmacs-r-semantic--source-references))
+         (source (buffer-substring-no-properties (point-min) (point-max)))
+         (tick (buffer-chars-modified-tick))
+         (session (and glassmacs-r-target-session
+                       (glassmacs-sessions-find glassmacs-r-target-session)))
+         (process (and session (glassmacs-session-process session)))
+         (entry (and session (car (last (glassmacs-session-entries session))))))
+    (unless (and session process (process-live-p process)
+                 (not (glassmacs-r-session-remote-p session))
+                 (not (process-get process 'busy))
+                 (not (glassmacs-sessions--continuation-p process))
+                 (not (glassmacs-queue-running session))
+                 (not (glassmacs-queue-pending session))
+                 (glassmacs-r-semantic--whole-entry-p entry session source))
+      (user-error "Review requires the latest submission to be this entire buffer in an idle linked local R console"))
+    (unless (yes-or-no-p "Did this exact whole-buffer run complete successfully, with no intervening console changes? ")
+      (user-error "Runtime review cancelled"))
+    (let ((names (glassmacs-r-semantic--inventory process)))
+      (unless (and (= tick (buffer-chars-modified-tick))
+                   (equal glassmacs-r-target-session (glassmacs-session-id session))
+                   (glassmacs-r-semantic-accept-snapshot process tick names nil))
+        (user-error "Runtime review evidence changed"))
+      (setq glassmacs-r-semantic--snapshot
+            (plist-put glassmacs-r-semantic--snapshot :provenance 'user-confirmed))
+      (glassmacs-r-semantic-report
+       process
+       (cl-remove-if-not
+        (lambda (ref)
+          (or (eq (plist-get ref :scope) 'column-only)
+              (and (eq (plist-get ref :scope) 'column-first)
+                   (member (plist-get ref :name) names)
+                   (member (plist-get ref :name) (plist-get ref :columns)))))
+        refs))
+      (message "User-confirmed runtime review: %d diagnostic(s)"
+               (length glassmacs-r-semantic--overlays)))))
+
+(defun glassmacs-r-semantic-apply-suggestion ()
+  "Explicitly apply the identifier suggestion at point, if still current."
+  (interactive)
+  (let* ((ov (cl-find-if (lambda (o)
+                           (and (memq o glassmacs-r-semantic--overlays)
+                                (overlay-get o 'glassmacs-suggestion)))
+                         (overlays-at (point))))
+         (replacement (and ov (overlay-get ov 'glassmacs-suggestion)))
+         (process (plist-get glassmacs-r-semantic--snapshot :process)))
+    (unless (and replacement
+                 (or (not process) (glassmacs-r-semantic-current-p process)))
+      (user-error "No current identifier suggestion at point"))
+    (let ((start (overlay-start ov)) (end (overlay-end ov)))
+      (when (yes-or-no-p (format "Replace %s with %s? "
+                                 (buffer-substring-no-properties start end) replacement))
+        (unless (and (overlay-buffer ov)
+                     (= start (overlay-start ov)) (= end (overlay-end ov)))
+          (user-error "Suggestion changed"))
+        (atomic-change-group
+          (goto-char start)
+          (delete-region start end)
+          (insert replacement))))))
 
 (provide 'glassmacs-r-semantic)
 ;;; glassmacs-r-semantic.el ends here
