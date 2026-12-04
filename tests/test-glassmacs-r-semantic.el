@@ -41,4 +41,39 @@
             (should-not (glassmacs-r-semantic-current-p p))))
       (delete-process p))))
 
+
+(ert-deftest glassmacs-r-semantic-parser-span-validation ()
+  (with-temp-buffer
+    (insert "df$incom\n")
+    (let ((refs (glassmacs-r-semantic--parse-rows
+                 "1\t4\t8\tincom\tcolumn-only\tincome\n1\t4\t8\twrong\tcolumn-only\tincome\n99\t1\t4\tname\tcolumn-only\tincome\n")))
+      (should (= (length refs) 1))
+      (should (= (plist-get (car refs) :start) 4)))))
+
+(ert-deftest glassmacs-r-semantic-real-parse-only-column-review ()
+  (unless (executable-find "Rscript") (ert-skip "Rscript not installed"))
+  (with-temp-buffer
+    (setq major-mode 'ess-r-mode)
+    (insert "survey <- base::data.frame(income=1)\nsurvey$incom\n")
+    (let ((before (buffer-string)))
+      (glassmacs-r-semantic-review-source)
+      (should (equal before (buffer-string)))
+      (should (= (length glassmacs-r-semantic--overlays) 1))
+      (should (string-match-p "income" (overlay-get
+                                        (car glassmacs-r-semantic--overlays)
+                                        'help-echo)))
+      (insert "\n")
+      (should-not glassmacs-r-semantic--overlays))))
+
+(ert-deftest glassmacs-r-semantic-real-parser-never-executes-source ()
+  (unless (executable-find "Rscript") (ert-skip "Rscript not installed"))
+  (let ((marker (make-temp-name (expand-file-name "review-side-effect-" temporary-file-directory))))
+    (unwind-protect
+        (with-temp-buffer
+          (setq major-mode 'ess-r-mode)
+          (insert (format "file.create(%S)\n" marker))
+          (glassmacs-r-semantic-review-source)
+          (should-not (file-exists-p marker)))
+      (when (file-exists-p marker) (delete-file marker)))))
+
 (provide 'test-glassmacs-r-semantic)
