@@ -92,7 +92,9 @@ No query or execution is performed by this function."
              (= tick (buffer-chars-modified-tick))
              (not (file-remote-p default-directory)))
     (setq glassmacs-r-semantic--snapshot
-          (list :process process :tick tick :objects (copy-tree objects)
+          (list :process process :tick tick
+                :generation (process-get process 'glassmacs-semantic-generation)
+                :objects (copy-tree objects)
                 :schemas (copy-tree schemas)))
     (add-hook 'after-change-functions #'glassmacs-r-semantic-clear nil t)
     t))
@@ -102,6 +104,9 @@ No query or execution is performed by this function."
   (and glassmacs-r-semantic--snapshot
        (processp process) (process-live-p process)
        (eq process (plist-get glassmacs-r-semantic--snapshot :process))
+       (not (process-get process 'busy))
+       (equal (process-get process 'glassmacs-semantic-generation)
+              (plist-get glassmacs-r-semantic--snapshot :generation))
        (= (buffer-chars-modified-tick)
           (plist-get glassmacs-r-semantic--snapshot :tick))))
 
@@ -226,6 +231,36 @@ verified runtime evidence."
           (message "Static column review: %d suggestion(s); no source executed"
                    (length glassmacs-r-semantic--overlays)))
       (kill-buffer output)))))
+
+
+(defun glassmacs-r-semantic-invalidate-process (process)
+  "Invalidate all evidence associated with PROCESS before further input."
+  (when (processp process)
+    (process-put process 'glassmacs-semantic-generation
+                 (1+ (or (process-get process 'glassmacs-semantic-generation) 0)))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (eq process (plist-get glassmacs-r-semantic--snapshot :process))
+          (glassmacs-r-semantic-clear))))))
+
+(defun glassmacs-r-semantic--before-send (process &rest _)
+  "Invalidate evidence for ESS submissions, including native ESS commands."
+  (glassmacs-r-semantic-invalidate-process process))
+
+(with-eval-after-load 'ess-inf
+  (advice-add 'ess-send-string :before #'glassmacs-r-semantic--before-send))
+
+(defun glassmacs-r-semantic--console-input (&rest _)
+  "Invalidate evidence when native console input is submitted."
+  (glassmacs-r-semantic-invalidate-process (get-buffer-process (current-buffer))))
+
+(defun glassmacs-r-semantic--watch-console ()
+  "Observe native comint submissions without changing their contents."
+  (add-hook 'comint-input-filter-functions
+            #'glassmacs-r-semantic--console-input nil t))
+
+(add-hook 'inferior-ess-mode-hook #'glassmacs-r-semantic--watch-console)
+(add-hook 'inferior-ess-r-mode-hook #'glassmacs-r-semantic--watch-console)
 
 (provide 'glassmacs-r-semantic)
 ;;; glassmacs-r-semantic.el ends here
