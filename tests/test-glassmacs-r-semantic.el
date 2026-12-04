@@ -128,4 +128,117 @@
         (should (equal (buffer-string) "income"))
         (should-not glassmacs-r-semantic--overlays)))))
 
+
+(ert-deftest glassmacs-r-semantic-comint-hook-preserves-command-history ()
+  (should (glassmacs-r-semantic--console-input "income <- 2")))
+
+(ert-deftest glassmacs-r-semantic-dataset-schema-stream-is-strict ()
+  (let* ((values '("GLASSMACS_SCHEMA_BEGIN"
+                   "GLASSMACS_SCHEMA_DATASET" "survey" "2"
+                   "income" "weight"
+                   "GLASSMACS_SCHEMA_DATASET" "other" "0"
+                   "GLASSMACS_SCHEMA_END"))
+         (schemas (glassmacs-r-semantic--parse-schemas
+                   values '("survey" "other"))))
+    (should (equal schemas '(("survey" "income" "weight")))))
+  (dolist (bad '(("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
+                  "survey" "2" "income" "GLASSMACS_SCHEMA_END")
+                 ("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
+                  "survey" "129" "GLASSMACS_SCHEMA_END")
+                 ("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
+                  "survey" "1" "bad
+column" "GLASSMACS_SCHEMA_END")
+                 ("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
+                  "survey" "1" "income" "GLASSMACS_SCHEMA_DATASET"
+                  "survey" "0" "GLASSMACS_SCHEMA_END")))
+    (should-error (glassmacs-r-semantic--parse-schemas bad '("survey"))
+                  :type 'user-error)))
+
+(ert-deftest glassmacs-r-semantic-runtime-schema-command-is-bounded ()
+  (let (seen)
+    (cl-letf (((symbol-function 'ess-get-words-from-vector)
+               (lambda (command &rest _)
+                 (setq seen command)
+                 '("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
+                   "survey" "1" "income" "GLASSMACS_SCHEMA_END"))))
+      (should (equal (glassmacs-r-semantic--runtime-schemas
+                      nil '((:dataset "survey" :name "incom")))
+                     '(("survey" "income"))))
+      (should (string-match-p "bindingIsActive" seen))
+      (should (string-match-p "base::get" seen))
+      (should (string-match-p "survey" seen))))
+  (cl-letf (((symbol-function 'ess-get-words-from-vector)
+             (lambda (&rest _) (ert-fail "No query on invalid input"))))
+    (should-error (glassmacs-r-semantic--runtime-schemas
+                   nil '((:dataset "bad\";system('oops')")))
+                  :type 'user-error)
+    (should-error (glassmacs-r-semantic--runtime-schemas
+                   nil (mapcar (lambda (i) (list :dataset (format "s%d" i)))
+                               (number-sequence 1 33)))
+                  :type 'user-error)))
+
+(ert-deftest glassmacs-r-semantic-parser-discovers-uninferred-datasets ()
+  (unless (executable-find "Rscript") (ert-skip "Rscript not installed"))
+  (with-temp-buffer
+    (setq major-mode 'ess-r-mode)
+    (insert "survey <- stats::setNames(base::data.frame(1), 'income')\n")
+    (insert "survey$incom\n")
+    (let* ((refs (glassmacs-r-semantic--source-references))
+           (ref (cl-find-if (lambda (x)
+                              (equal (plist-get x :name) "incom"))
+                            refs)))
+      (should ref)
+      (should (equal (plist-get ref :dataset) "survey"))
+      (should-not (plist-get ref :columns)))))
+
+(ert-deftest glassmacs-r-semantic-namespaced-mask-and-formula-references ()
+  (unless (executable-find "Rscript") (ert-skip "Rscript not installed"))
+  (with-temp-buffer
+    (setq major-mode 'ess-r-mode)
+    (insert "base::with(survey, income + weight)\n")
+    (insert "dplyr::filter(survey, income > 1)\n")
+    (insert "stats::lm(income ~ weight, data=survey)\n")
+    (let ((refs (glassmacs-r-semantic--source-references)))
+      (should (cl-some (lambda (x)
+                         (and (equal (plist-get x :name) "income")
+                              (equal (plist-get x :dataset) "survey")
+                              (eq (plist-get x :scope) 'column-first)))
+                       refs))
+      (should (cl-some (lambda (x)
+                         (and (equal (plist-get x :name) "weight")
+                              (equal (plist-get x :dataset) "survey")))
+                       refs)))))
+
+
+(ert-deftest glassmacs-r-semantic-named-ess-process-invalidates-snapshot ()
+  (let ((p (make-process :name "semantic-named-ess"
+                         :command '("cat") :connection-type 'pipe :noquery t)))
+    (unwind-protect
+        (with-temp-buffer
+          (insert "income")
+          (should (glassmacs-r-semantic-accept-snapshot
+                   p (buffer-chars-modified-tick) '("income") nil))
+          (glassmacs-r-semantic--before-send (process-name p) "x <- 2")
+          (should-not glassmacs-r-semantic--snapshot))
+      (delete-process p))))
+
+(ert-deftest glassmacs-r-semantic-rejects-newline-schema-count ()
+  (should-error
+   (glassmacs-r-semantic--parse-schemas
+    '("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
+      "survey" "1
+2" "income" "GLASSMACS_SCHEMA_END")
+    '("survey"))
+   :type 'user-error))
+
+(ert-deftest glassmacs-r-semantic-unqualified-dynamic-calls-abstain ()
+  (unless (executable-find "Rscript") (ert-skip "Rscript not installed"))
+  (with-temp-buffer
+    (setq major-mode 'ess-r-mode)
+    (insert "with(survey, income)\n")
+    (insert "custom::filter(survey, income > 1)\n")
+    (insert "survey[[key]]\n")
+    (insert "dplyr::mutate(survey, new = income)\n")
+    (should-not (glassmacs-r-semantic--source-references))))
+
 (provide 'test-glassmacs-r-semantic)

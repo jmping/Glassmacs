@@ -163,7 +163,7 @@ Reject stale evidence and invalid spans."
   (let (refs)
     (dolist (row (split-string rows "\n" t))
       (let ((fields (split-string row "\t")))
-        (when (and (= (length fields) 6)
+        (when (and (memq (length fields) '(6 7))
                    (cl-every (lambda (x) (string-match-p "^[0-9]+$" x))
                              (cl-subseq fields 0 3))
                    (member (nth 4 fields) '("column-only" "column-first")))
@@ -182,7 +182,11 @@ Reject stale evidence and invalid spans."
                     (push (list :start start :end end :name name
                                 :scope (if (equal (nth 4 fields) "column-only")
                                            'column-only 'column-first)
-                                :columns (split-string (nth 5 fields) "," t))
+                                :columns (unless (equal (nth 5 fields) "-")
+                                           (split-string (nth 5 fields) "," t))
+                                :dataset (unless (or (= (length fields) 6)
+                                                     (equal (nth 6 fields) "-"))
+                                           (nth 6 fields)))
                           refs)))))))))
     (nreverse refs)))
 
@@ -219,7 +223,8 @@ Reject stale evidence and invalid spans."
   (interactive)
   (glassmacs-r-semantic-clear)
   (dolist (ref (glassmacs-r-semantic--source-references))
-    (when (eq (plist-get ref :scope) 'column-only)
+    (when (and (eq (plist-get ref :scope) 'column-only)
+               (plist-get ref :columns))
       (let ((result (glassmacs-r-semantic-resolve
                      (plist-get ref :name) nil
                      (plist-get ref :columns) nil 'column-only)))
@@ -248,15 +253,19 @@ Reject stale evidence and invalid spans."
           (glassmacs-r-semantic-clear))))))
 
 (defun glassmacs-r-semantic--before-send (process &rest _)
-  "Invalidate evidence for ESS submissions, including native ESS commands."
-  (glassmacs-r-semantic-invalidate-process process))
+  "Invalidate evidence for ESS submissions, including named processes."
+  (glassmacs-r-semantic-invalidate-process
+   (cond ((processp process) process)
+         ((stringp process) (get-process process))
+         (t nil))))
 
 (with-eval-after-load 'ess-inf
   (advice-add 'ess-send-string :before #'glassmacs-r-semantic--before-send))
 
 (defun glassmacs-r-semantic--console-input (&rest _)
   "Invalidate evidence when native console input is submitted."
-  (glassmacs-r-semantic-invalidate-process (get-buffer-process (current-buffer))))
+  (glassmacs-r-semantic-invalidate-process (get-buffer-process (current-buffer)))
+  t)
 
 (defun glassmacs-r-semantic--watch-console ()
   "Observe native comint submissions without changing their contents."
@@ -286,6 +295,102 @@ Reject stale evidence and invalid spans."
                  (<= 2 (length names) 5002))
       (user-error "Incomplete R binding inventory"))
     (butlast (cdr names))))
+
+
+(defconst glassmacs-r-semantic--schema-command-template
+  (concat
+   "base::local({ e <- base::globalenv(); "
+   "targets <- base::c(%s); "
+   "out <- base::c('GLASSMACS_SCHEMA_BEGIN'); "
+   "for (nm in targets) { "
+   "cols <- base::character(); "
+   "if (base::exists(nm, envir=e, inherits=FALSE) && "
+   "!base::bindingIsActive(nm, e)) { "
+   "value <- base::tryCatch(base::get(nm, envir=e, inherits=FALSE), "
+   "error=function(err) NULL); "
+   "if (base::is.list(value) && base::inherits(value, 'data.frame')) { "
+   "raw <- base::attr(value, 'names', exact=TRUE); "
+   "if (base::is.character(raw) && base::length(raw) > 0L && "
+   "base::length(raw) <= 128L && !base::anyDuplicated(raw) && "
+   "base::all(!base::is.na(raw)) && "
+   "base::all(base::nchar(raw, type='bytes') <= 128L) && "
+   "base::all(base::grepl('^[A-Za-z.][A-Za-z0-9._]*$', raw))) "
+   "cols <- raw; } } "
+   "out <- base::c(out, 'GLASSMACS_SCHEMA_DATASET', nm, "
+   "base::as.character(base::length(cols)), cols); "
+   "} "
+   "base::print(base::c(out,'GLASSMACS_SCHEMA_END'), max=1000000L) })\n")
+  "Read referenced data-frame metadata only after explicit opt-in.
+Reading a delayed binding may force it; review must warn first.")
+
+(defun glassmacs-r-semantic--parse-schemas (values targets)
+  "Validate the complete length-delimited schema stream for TARGETS."
+  (unless (and (listp values)
+               (equal (car values) "GLASSMACS_SCHEMA_BEGIN")
+               (equal (car (last values)) "GLASSMACS_SCHEMA_END"))
+    (user-error "Incomplete dataset schema inventory"))
+  (let ((remaining (butlast (cdr values))) (result nil)
+        (seen nil))
+    (while remaining
+      (unless (and (>= (length remaining) 3)
+                   (equal (car remaining) "GLASSMACS_SCHEMA_DATASET")
+                   (member (cadr remaining) targets)
+                   (not (member (cadr remaining) seen))
+                   (stringp (nth 2 remaining))
+                   (let ((matched (string-match
+                                   "^[0-9]+$" (nth 2 remaining))))
+                     (and matched (= (match-end 0)
+                                     (length (nth 2 remaining))))))
+        (user-error "Invalid dataset schema inventory"))
+      (let* ((name (cadr remaining))
+             (count (string-to-number (nth 2 remaining)))
+             (rest (nthcdr 3 remaining)))
+        (unless (and (<= count 128) (<= count (length rest)))
+          (user-error "Oversized or truncated schema"))
+        (let ((columns (cl-subseq rest 0 count)))
+          (unless (and (cl-every
+                        (lambda (column)
+                          (and (stringp column)
+                               (<= (length column) 128)
+                               (let ((matched (string-match
+                                               "^[A-Za-z.][A-Za-z0-9._]*$" column)))
+                                 (and matched (= (match-end 0) (length column))))))
+                        columns)
+                       (= count (length (delete-dups (copy-sequence columns)))))
+            (user-error "Malformed column names"))
+          (when columns (push (cons name columns) result)))
+        (push name seen)
+        (setq remaining (nthcdr count rest))))
+    (unless (= (length seen) (length targets))
+      (user-error "Missing dataset schema results"))
+    (nreverse result)))
+
+(defun glassmacs-r-semantic--runtime-schemas (process references)
+  "Read bounded referenced data-frame schemas; never evaluate source.
+Caller must obtain explicit consent because GET can force promises.
+Skip active bindings, non-data-frames and non-ASCII/exotic schemas."
+  (unless (fboundp 'ess-get-words-from-vector)
+    (user-error "ESS schema inventory unavailable"))
+  (let ((targets (delete-dups
+                  (delq nil (mapcar (lambda (ref) (plist-get ref :dataset))
+                                    references)))))
+    (unless (and (<= (length targets) 32)
+                 (cl-every
+                  (lambda (name)
+                    (and (stringp name) (<= (length name) 128)
+                         (let ((matched (string-match
+                                         "^[A-Za-z.][A-Za-z0-9._]*$" name)))
+                           (and matched (= (match-end 0) (length name))))))
+                  targets))
+      (user-error "Invalid or excessive dataset references"))
+    (when targets
+      (let* ((quoted (mapconcat (lambda (name) (concat "\"" name "\""))
+                               targets ","))
+             (command (format glassmacs-r-semantic--schema-command-template
+                              quoted))
+             (values (ess-get-words-from-vector
+                      command nil nil process 10)))
+        (glassmacs-r-semantic--parse-schemas values targets)))))
 
 (defun glassmacs-r-semantic--whole-entry-p (entry session source)
   "Check exact full-buffer submission and final queue state, not success."
