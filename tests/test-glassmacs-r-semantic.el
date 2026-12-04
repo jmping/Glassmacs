@@ -298,4 +298,23 @@ column" "GLASSMACS_SCHEMA_END")
               (should-not glassmacs-r-semantic--overlays))))
       (delete-process p))))
 
+
+(ert-deftest glassmacs-r-semantic-session-termination-clears-evidence ()
+  (let ((p (make-process :name "semantic-dead-session"
+                         :command '("cat") :connection-type 'pipe :noquery t)))
+    (unwind-protect
+        (with-temp-buffer
+          (insert "income")
+          (should (glassmacs-r-semantic-accept-snapshot
+                   p (buffer-chars-modified-tick) '("income") nil))
+          (let ((session (glassmacs-session--make
+                          :id "semantic-dead" :process p :state 'ready
+                          :execution-identity '(:kind local))))
+            (cl-letf (((symbol-function 'glassmacs-sessions--record)
+                       (lambda (&rest _) nil)))
+              (glassmacs-sessions--terminate session))
+            (should (eq (glassmacs-session-state session) 'terminated))
+            (should-not glassmacs-r-semantic--snapshot)))
+      (delete-process p))))
+
 (provide 'test-glassmacs-r-semantic)
