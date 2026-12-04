@@ -76,4 +76,56 @@
           (should-not (file-exists-p marker)))
       (when (file-exists-p marker) (delete-file marker)))))
 
+
+(ert-deftest glassmacs-r-semantic-runtime-invalidates-only-matching-process ()
+  (let ((p (make-process :name "semantic-a" :command '("cat") :connection-type 'pipe :noquery t))
+        (q (make-process :name "semantic-b" :command '("cat") :connection-type 'pipe :noquery t)))
+    (unwind-protect
+        (with-temp-buffer
+          (insert "income")
+          (should (glassmacs-r-semantic-accept-snapshot p (buffer-chars-modified-tick) '("income") nil))
+          (glassmacs-r-semantic-invalidate-process q)
+          (should (glassmacs-r-semantic-current-p p))
+          (glassmacs-r-semantic-invalidate-process p)
+          (should-not glassmacs-r-semantic--snapshot))
+      (delete-process p)
+      (delete-process q))))
+
+(ert-deftest glassmacs-r-semantic-runtime-rejects-partial-and-stale-submissions ()
+  (with-temp-buffer
+    (let* ((session (glassmacs-session--make :id "s"))
+           (entry (glassmacs-entry--make :session-id "s" :state 'completed
+                     :source "x <- 1" :origin (list :buffer (buffer-name) :operation 'buffer))))
+      (should (glassmacs-r-semantic--whole-entry-p entry session "x <- 1"))
+      (should-not (glassmacs-r-semantic--whole-entry-p entry session "x <- 2"))
+      (setf (glassmacs-entry-state entry) 'failed)
+      (should-not (glassmacs-r-semantic--whole-entry-p entry session "x <- 1"))
+      (setf (glassmacs-entry-state entry) 'completed
+            (glassmacs-entry-origin entry) (list :buffer (buffer-name) :operation 'region))
+      (should-not (glassmacs-r-semantic--whole-entry-p entry session "x <- 1")))))
+
+(ert-deftest glassmacs-r-semantic-inventory-rejects-incomplete-result ()
+  (cl-letf (((symbol-function 'ess-get-words-from-vector)
+             (lambda (&rest _) '("GLASSMACS_NAMES_BEGIN" "income"))))
+    (should-error (glassmacs-r-semantic--inventory nil) :type 'user-error))
+  (cl-letf (((symbol-function 'ess-get-words-from-vector)
+             (lambda (&rest _) '("GLASSMACS_NAMES_BEGIN" "income" "GLASSMACS_NAMES_END"))))
+    (should (equal (glassmacs-r-semantic--inventory nil) '("income")))))
+
+(ert-deftest glassmacs-r-semantic-explicit-suggestion-replacement ()
+  (with-temp-buffer
+    (insert "incom")
+    (let ((ov (make-overlay 1 6)))
+      (overlay-put ov 'glassmacs-suggestion "income")
+      (push ov glassmacs-r-semantic--overlays)
+      (add-hook 'after-change-functions #'glassmacs-r-semantic-clear nil t)
+      (goto-char 2)
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
+        (glassmacs-r-semantic-apply-suggestion)
+        (should (equal (buffer-string) "incom")))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+        (glassmacs-r-semantic-apply-suggestion)
+        (should (equal (buffer-string) "income"))
+        (should-not glassmacs-r-semantic--overlays)))))
+
 (provide 'test-glassmacs-r-semantic)
