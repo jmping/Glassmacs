@@ -55,6 +55,10 @@ these same commands, so they cannot disagree about the queue."
 
 (defvar glassmacs-r-ui-source-menu
   (let ((menu (make-sparse-keymap "R")))
+    (define-key menu [semantic-runtime]
+      '(menu-item "Review R Names After Full Run…" glassmacs-r-semantic-review-runtime))
+    (define-key menu [semantic-replace]
+      '(menu-item "Apply Identifier Suggestion…" glassmacs-r-semantic-apply-suggestion))
     (define-key menu [semantic-review]
       '(menu-item "Review Static R Column Names" glassmacs-r-semantic-review-source
                   :enable (and (not (buffer-base-buffer)) (not (buffer-narrowed-p))

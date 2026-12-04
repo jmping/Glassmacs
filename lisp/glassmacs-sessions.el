@@ -747,6 +747,8 @@ stale explicit link.  Cancellation does not modify the document target."
 ID nil clears the target."
   (dolist (buffer (glassmacs-r--document-buffers))
     (with-current-buffer buffer
+      (when (fboundp 'glassmacs-r-semantic-clear)
+        (glassmacs-r-semantic-clear))
       (setq glassmacs-r-target-session id)
       (setq glassmacs-r-cross-location-approval nil)
       (glassmacs-r-target-indicator-mode (if id 1 -1)))))
