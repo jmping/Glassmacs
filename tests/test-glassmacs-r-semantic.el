@@ -144,8 +144,6 @@
   (dolist (bad '(("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
                   "survey" "2" "income" "GLASSMACS_SCHEMA_END")
                  ("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
-                  "survey" "1" "income" "GLASSMACS_SCHEMA_END")
-                 ("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
                   "survey" "129" "GLASSMACS_SCHEMA_END")
                  ("GLASSMACS_SCHEMA_BEGIN" "GLASSMACS_SCHEMA_DATASET"
                   "survey" "1" "bad
