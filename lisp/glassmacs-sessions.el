@@ -521,6 +521,10 @@ not 'reconnectable'.  Reconnection requires a new session incarnation."
 Running work becomes `uncertain'; pending work becomes `orphaned'.  Nothing is
 deleted or replayed."
   (unless (eq (glassmacs-session-state session) 'terminated)
+    ;; A terminated console must never leave apparently current R warnings.
+    (when (fboundp 'glassmacs-r-semantic-invalidate-process)
+      (glassmacs-r-semantic-invalidate-process
+       (glassmacs-session-process session)))
     (let ((buffer (glassmacs-session-buffer session)))
       (when (buffer-live-p buffer)
         (with-current-buffer buffer
