@@ -253,8 +253,11 @@ Reject stale evidence and invalid spans."
           (glassmacs-r-semantic-clear))))))
 
 (defun glassmacs-r-semantic--before-send (process &rest _)
-  "Invalidate evidence for ESS submissions, including native ESS commands."
-  (glassmacs-r-semantic-invalidate-process process))
+  "Invalidate evidence for ESS submissions, including named processes."
+  (glassmacs-r-semantic-invalidate-process
+   (cond ((processp process) process)
+         ((stringp process) (get-process process))
+         (t nil))))
 
 (with-eval-after-load 'ess-inf
   (advice-add 'ess-send-string :before #'glassmacs-r-semantic--before-send))
