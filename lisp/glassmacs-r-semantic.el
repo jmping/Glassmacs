@@ -469,5 +469,55 @@ from the full R search path."
           (delete-region start end)
           (insert replacement))))))
 
+
+(defun glassmacs-r-semantic-suggest-global-name-at-point ()
+  "Offer a near-match from the current R session's global binding names.
+This is a manual lookup, not evidence that an identifier is unresolved:
+local function variables, attached packages and data masks are unknown.
+Never execute source, inspect values or automatically replace a name."
+  (interactive)
+  (unless (and (derived-mode-p 'ess-r-mode 'R-mode)
+               (not (file-remote-p default-directory)))
+    (user-error "Use this command in a local R source buffer"))
+  (let* ((bounds (bounds-of-thing-at-point 'symbol))
+         (start (car-safe bounds))
+         (end (cdr-safe bounds))
+         (name (and start end
+                    (buffer-substring-no-properties start end)))
+         (session (and (bound-and-true-p glassmacs-r-target-session)
+                       (glassmacs-sessions-find glassmacs-r-target-session)))
+         (process (and session (glassmacs-session-process session))))
+    (unless (and (stringp name)
+                 (<= 4 (length name) 128)
+                 (let ((match (string-match
+                               "^[A-Za-z.][A-Za-z0-9._]*$" name)))
+                   (and match (= (match-end 0) (length name))))
+                 (not (nth 3 (syntax-ppss start)))
+                 (not (nth 4 (syntax-ppss start))))
+      (user-error "Point is not on a supported R identifier"))
+    (unless (and session process (process-live-p process)
+                 (not (glassmacs-r-session-remote-p session))
+                 (not (process-get process 'busy))
+                 (not (glassmacs-queue-running session))
+                 (not (glassmacs-queue-pending session)))
+      (user-error "Link an idle local R console before inspecting object names"))
+    (let* ((names (glassmacs-r-semantic--inventory process))
+           (candidate (and (not (member name names))
+                           (glassmacs-r-semantic--near name names))))
+      (unless candidate
+        (user-error "No unique close match in this session's global bindings"))
+      (glassmacs-r-semantic-clear)
+      (let ((ov (make-overlay start end nil t nil)))
+        (overlay-put ov 'face 'glassmacs-r-semantic-typo)
+        (overlay-put ov 'help-echo
+                     (format "Possible global name: %s (manual candidate; not an R error)"
+                             candidate))
+        (overlay-put ov 'glassmacs-suggestion candidate)
+        (overlay-put ov 'evaporate t)
+        (push ov glassmacs-r-semantic--overlays))
+      (add-hook 'after-change-functions #'glassmacs-r-semantic-clear nil t)
+      (message "Possible R global name: %s; use Apply Identifier Suggestion to change it"
+               candidate))))
+
 (provide 'glassmacs-r-semantic)
 ;;; glassmacs-r-semantic.el ends here
