@@ -165,5 +165,77 @@ Signal a user error when the current buffer has no navigable definition."
    (buffer-substring-no-properties (point-min) (point-max)) 'buffer
    (lambda () (ess-eval-buffer))))
 
+
+;;; Aquamacs-compatible R assignment entry.
+
+(defcustom glassmacs-r-aquamacs-assignment-key t
+  "Enable the Aquamacs-style hyphen key in R source buffers.
+One hyphen keypress inserts <- in R code.  An immediate second hyphen
+changes that pair to a single literal hyphen.  Strings and comments always
+receive literal hyphens.  This affects neither R consoles nor other modes.
+Turn off the buffer-local minor mode to restore normal literal typing."
+  :type 'boolean :group 'glassmacs-r)
+
+(defvar-local glassmacs-r--assignment-pending nil
+  "The (END-POSITION . MODIFICATION-TICK) of the last <- insertion.")
+
+(defun glassmacs-r-insert-assignment-or-hyphen ()
+  "Insert <- in R code; pressing hyphen immediately again inserts - instead.
+Preserve native literal typing inside comments and strings.  Never
+perform whitespace cleanup, autocorrection or surrounding text edits."
+  (interactive)
+  (let* ((pending glassmacs-r--assignment-pending)
+         (again (and (eq last-command 'glassmacs-r-insert-assignment-or-hyphen)
+                     (consp pending)
+                     (= (car pending) (point))
+                     (= (cdr pending) (buffer-chars-modified-tick))
+                     (>= (- (point) (point-min)) 2)
+                     (equal (buffer-substring-no-properties
+                             (- (point) 2) (point))
+                            "<-")))
+         (parse (syntax-ppss)))
+    (setq glassmacs-r--assignment-pending nil)
+    (cond
+     (again
+      (delete-region (- (point) 2) (point))
+      (insert "-"))
+     ((or (nth 3 parse) (nth 4 parse) (eq (char-before) ?<))
+      (insert "-"))
+     (t
+      (insert "<-")
+      (setq glassmacs-r--assignment-pending
+            (cons (point) (buffer-chars-modified-tick)))))))
+
+;; Respect delete-selection-mode without overriding ESS's keymap globally.
+(put 'glassmacs-r-insert-assignment-or-hyphen 'delete-selection t)
+
+(defun glassmacs-r-insert-assignment ()
+  "Insert an R <- operator explicitly from a native menu."
+  (interactive)
+  (insert "<-"))
+(put 'glassmacs-r-insert-assignment 'delete-selection t)
+(defvar glassmacs-r-assignment-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "-") #'glassmacs-r-insert-assignment-or-hyphen)
+    map)
+  "One-key assignment operator in source buffers only.")
+
+(define-minor-mode glassmacs-r-assignment-mode
+  "Aquamacs-style <- entry for R source, switchable in each buffer.
+Press - once for <-; press - again immediately for a literal -.
+Normal hyphen entry is preserved in strings and comments."
+  :init-value nil :lighter "" :keymap glassmacs-r-assignment-mode-map
+  (setq glassmacs-r--assignment-pending nil))
+
+(defun glassmacs-r--maybe-enable-assignment ()
+  "Apply the R-specific default without changing console/keymaps globally."
+  (when (and glassmacs-r-aquamacs-assignment-key
+             (derived-mode-p 'ess-r-mode 'R-mode)
+             (not (derived-mode-p 'inferior-ess-r-mode)))
+    (glassmacs-r-assignment-mode 1)))
+
+(add-hook 'ess-r-mode-hook #'glassmacs-r--maybe-enable-assignment)
+(add-hook 'R-mode-hook #'glassmacs-r--maybe-enable-assignment)
+
 (provide 'glassmacs-r)
 ;;; glassmacs-r.el ends here

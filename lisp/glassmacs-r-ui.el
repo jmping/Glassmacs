@@ -55,6 +55,14 @@ these same commands, so they cannot disagree about the queue."
 
 (defvar glassmacs-r-ui-source-menu
   (let ((menu (make-sparse-keymap "R")))
+    (define-key menu [assignment-toggle]
+      '(menu-item "Aquamacs - Key Inserts <-"
+                  glassmacs-r-assignment-mode
+                  :button (:toggle . glassmacs-r-assignment-mode)))
+    (define-key menu [insert-assignment]
+      '(menu-item "Insert <-" glassmacs-r-insert-assignment))
+    (define-key menu [character-review]
+      '(menu-item "Review Special Characters" glassmacs-characters-scan))
     (define-key menu [preferences]
       '(menu-item "R Preferences…" glassmacs-r-open-preferences))
     (define-key menu [help]
@@ -624,6 +632,13 @@ ESS's prompt and completion-cache state before calling `comint-send-input'."
     (define-key menu [directories]
       '(menu-item "Show File and Working Directories" glassmacs-r-inspect-directories
                   :enable t))
+    (define-key menu [insert-assignment]
+      '(menu-item "Insert <-" glassmacs-r-insert-assignment
+                  :enable (derived-mode-p 'ess-r-mode 'R-mode)))
+    (define-key menu [inspect-character]
+      '(menu-item "Inspect Character" glassmacs-characters-inspect-at-point))
+    (define-key menu [replace-character]
+      '(menu-item "Replace with Plain Text" glassmacs-characters-replace-at-point))
     (define-key menu [r-directory]
       '(menu-item "Ask R for getwd()" glassmacs-r-show-r-working-directory
                   :enable (glassmacs-r-ui--menu-has-session-p)))

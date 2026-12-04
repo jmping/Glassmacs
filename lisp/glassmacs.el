@@ -11,6 +11,7 @@
 (require 'glassmacs-sessions)
 (require 'glassmacs-r-queue)
 (require 'glassmacs-r-graphics)
+(require 'glassmacs-characters)
 (require 'glassmacs-r-ui)
 (require 'glassmacs-remote)
 (require 'glassmacs-documents)

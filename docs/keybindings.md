@@ -77,6 +77,25 @@ See [R workflows](r-workflows.md#mixed-prose-and-r-chunks).
 This is a practical macOS mapping, not a claim of complete Aquamacs
 compatibility. No Aquamacs source or preference behavior was imported.
 
+### Aquamacs-style R assignment key (development candidate)
+
+In ESS R **source buffers** only, the requested Aquamacs-compatible default maps
+one press of the **hyphen key** (`-`) to the R assignment operator `<-`.
+Pressing the same key *immediately a second time* replaces the newly inserted
+`<-` with one literal `-`. The shortcut does not operate in strings,
+comments, ESS consoles, or non-R buffers. No automatic correction is enabled.
+It works only on text inserted by that exact preceding keystroke, never on
+unrelated source.
+
+Use the **R → Aquamacs - Key Inserts <-** menu toggle (or
+`M-x glassmacs-r-assignment-mode`) to restore the literal hyphen key in any
+individual R source buffer. Set `glassmacs-r-aquamacs-assignment-key` to
+`nil` to disable the default for newly opened R source buffers. The separate
+**R → Insert <-** action always inserts the assignment operator explicitly.
+
+This feature remains in a stacked development PR pending Emacs and native
+macOS acceptance; it is not asserted to be in a released build.
+
 ## Compatibility audit and pending behavior
 
 See the [proposed Aquamacs behavior inventory](aquamacs-compatibility.md) and [menu architecture](menu-architecture.md) for full parity coverage and menu command state. Interactive Command-O and Command-N now follow the configurable graphical document-opening policy, whose macOS default is a separate native Emacs frame. Actual Cocoa behavior remains unverified. Command-W dispatches the context-aware `glassmacs-close-document` command with Save / Don't Save / Cancel protection (implemented 2026-10-28; GUI unverified). Glassmacs-owned menu entries now compute shortcut labels from active keymaps when menus refresh; native rendering still needs macOS acceptance.
