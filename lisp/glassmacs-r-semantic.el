@@ -435,8 +435,9 @@ Reading a delayed binding may force it; review must warn first.")
                         (lambda (column)
                           (and (stringp column)
                                (<= (length column) 128)
-                               (string-match-p
-                                "^[A-Za-z.][A-Za-z0-9._]*$" column)))
+                               (let ((matched (string-match
+                                               "^[A-Za-z.][A-Za-z0-9._]*$" column)))
+                                 (and matched (= (match-end 0) (length column))))))
                         columns)
                        (= count (length (delete-dups (copy-sequence columns)))))
             (user-error "Malformed column names"))
@@ -460,7 +461,9 @@ Skip active bindings, non-data-frames and non-ASCII/exotic schemas."
                  (cl-every
                   (lambda (name)
                     (and (stringp name) (<= (length name) 128)
-                         (string-match-p "^[A-Za-z.][A-Za-z0-9._]*$" name)))
+                         (let ((matched (string-match
+                                         "^[A-Za-z.][A-Za-z0-9._]*$" name)))
+                           (and matched (= (match-end 0) (length name))))))
                   targets))
       (user-error "Invalid or excessive dataset references"))
     (when targets
