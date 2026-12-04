@@ -238,7 +238,7 @@ column" "GLASSMACS_SCHEMA_END")
     (insert "with(survey, income)\n")
     (insert "custom::filter(survey, income > 1)\n")
     (insert "survey[[key]]\n")
-    (insert "dplyr::mutate(survey, new = income)\n")
+    (insert "dplyr::mutate(survey, new = income, other = new)\n")
     (should-not (glassmacs-r-semantic--source-references))))
 
 
