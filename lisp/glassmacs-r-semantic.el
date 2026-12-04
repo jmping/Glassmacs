@@ -346,22 +346,32 @@ from the full R search path."
       (user-error "Review requires the latest submission to be this entire buffer in an idle linked local R console"))
     (unless (yes-or-no-p "Did this exact whole-buffer run complete successfully, with no intervening console changes? ")
       (user-error "Runtime review cancelled"))
-    (let ((names (glassmacs-r-semantic--inventory process)))
+    (unless (yes-or-no-p
+             "Inspect referenced data frames? This may force delayed R bindings; active bindings will be skipped. ")
+      (user-error "Dataset review cancelled"))
+    (let* ((names (glassmacs-r-semantic--inventory process))
+           (schemas (glassmacs-r-semantic--runtime-schemas process refs)))
       (unless (and (= tick (buffer-chars-modified-tick))
                    (equal glassmacs-r-target-session (glassmacs-session-id session))
-                   (glassmacs-r-semantic-accept-snapshot process tick names nil))
+                   (glassmacs-r-semantic-accept-snapshot process tick names schemas))
         (user-error "Runtime review evidence changed"))
       (setq glassmacs-r-semantic--snapshot
             (plist-put glassmacs-r-semantic--snapshot :provenance 'user-confirmed))
-      (glassmacs-r-semantic-report
-       process
-       (cl-remove-if-not
-        (lambda (ref)
-          (or (eq (plist-get ref :scope) 'column-only)
-              (and (eq (plist-get ref :scope) 'column-first)
-                   (member (plist-get ref :name) names)
-                   (member (plist-get ref :name) (plist-get ref :columns)))))
-        refs))
+      (let (verified)
+        (dolist (ref refs)
+          (let* ((dataset (plist-get ref :dataset))
+                 (columns (cdr (assoc dataset schemas)))
+                 (scope (plist-get ref :scope))
+                 (name (plist-get ref :name)))
+            (when (and columns
+                       (or (eq scope 'column-only)
+                           (and (eq scope 'column-first)
+                                (member name names)
+                                (member name columns))))
+              (let ((copy (copy-sequence ref)))
+                (setq copy (plist-put copy :columns columns))
+                (push copy verified)))))
+        (glassmacs-r-semantic-report process (nreverse verified)))
       (message "User-confirmed runtime review: %d diagnostic(s)"
                (length glassmacs-r-semantic--overlays)))))
 
