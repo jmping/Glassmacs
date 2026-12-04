@@ -13,6 +13,7 @@ glassmacs_review <- function(lines) {
   children <- split(seq_len(nrow(pd)), pd$parent)
   kids <- function(i) {
     k <- children[[as.character(pd$id[i])]]
+    if (is.null(k)) return(integer())
     k[order(pd$line1[k], pd$col1[k], pd$line2[k], pd$col2[k])]
   }
   exprs <- function(k) k[pd$token[k] == "expr"]
@@ -22,25 +23,25 @@ glassmacs_review <- function(lines) {
   }
   sym <- function(i) {
     j <- leaf(i)
-    if (length(j)==1L && pd$token[j]=="SYMBOL" &&
+    if (length(j)==1L && pd$token[j] %in% c("SYMBOL") &&
         grepl("^[A-Za-z.][A-Za-z0-9._]*$", pd$text[j]))
       pd$text[j] else NULL
   }
   # Function identity must be explicit: never infer a bare masked function.
   callee <- function(i) {
     k <- kids(i)
+    if (length(k)==1L && pd$token[k]=="expr") k <- kids(k)
     if (length(k)==3L && pd$token[k[2L]]=="NS_GET" &&
         all(pd$terminal[k])) return(paste0(pd$text[k],collapse=""))
     NULL
   }
   call_info <- function(i) {
     k <- kids(i)
-    if (length(k)<3L || pd$text[k[2L]]!="(" ||
-        tail(pd$text[k],1L)!=")") return(NULL)
+    if (length(k)<3L || pd$token[k[2L]]!="'('" ||
+        tail(pd$token[k],1L)!="')'") return(NULL)
     name <- callee(k[1L])
     if (is.null(name)) return(NULL)
-    list(name=name, args=k[seq.int(3L,length(k)-1L)][
-      seq.int(3L,length(k)-1L) <= length(k)-1L])
+    list(name=name, args=if (length(k)>3L) k[seq.int(3L,length(k)-1L)] else integer())
   }
   schema <- function(i) {
     info <- call_info(i)
