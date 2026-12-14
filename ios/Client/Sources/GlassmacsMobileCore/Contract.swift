@@ -17,9 +17,10 @@ public struct DocumentRevision: Codable, Hashable, Sendable {
 
     public init(provider: String, documentID: String,
                 revision: String, sha256Hex: String) throws {
-        guard !provider.isEmpty, !documentID.isEmpty, !revision.isEmpty,
-              provider.utf8.count <= 100, documentID.utf8.count <= 1024,
-              revision.utf8.count <= 256 else { throw MobileProtocolError.invalidDocument }
+        let fields = [(provider, 100), (documentID, 1024), (revision, 256)]
+        guard fields.allSatisfy({ !$0.0.isEmpty && $0.0.utf8.count <= $0.1 &&
+            !$0.0.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+        }) else { throw MobileProtocolError.invalidDocument }
         guard Self.validDigest(sha256Hex) else { throw MobileProtocolError.invalidDigest }
         self.provider = provider
         self.documentID = documentID
@@ -55,7 +56,9 @@ public struct SessionIdentity: Codable, Hashable, Sendable {
 
     public init(hostID: String, sessionID: String, incarnation: String) throws {
         let fields = [hostID, sessionID, incarnation]
-        guard fields.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 256 }) else {
+        guard fields.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 256 &&
+            !$0.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+        }) else {
             throw MobileProtocolError.invalidTarget
         }
         self.hostID = hostID
@@ -118,8 +121,10 @@ public struct CommandSubmission: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        let requestString = try values.decode(String.self, forKey: .requestID)
         guard try values.decode(String.self, forKey: .kind) == "submit",
-              let uuid = UUID(uuidString: try values.decode(String.self, forKey: .requestID)) else {
+              let uuid = UUID(uuidString: requestString),
+              uuid.uuidString.lowercased() == requestString else {
             throw MobileProtocolError.invalidPayload
         }
         try self.init(
