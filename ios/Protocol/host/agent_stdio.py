@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sys
-import uuid
 from typing import TextIO
 
 from protocol import AgentModel, ProtocolError, submission_from_wire
@@ -41,7 +40,6 @@ class OfflineAgent:
     def __init__(self, host_id: str = "test-host") -> None:
         self.model = AgentModel(host_id)
         self.model.start_session("test-r", "test-incarnation")
-        self._request_count = 0
 
     def process(self, envelope: dict) -> dict:
         kind = envelope.get("kind")
@@ -63,7 +61,7 @@ class OfflineAgent:
                 ]
             }
         if kind == "submit":
-            submission = submission_from_wire(envelope)
+            submission_from_wire(envelope)
             # Intentionally reject commands despite valid framing: this
             # spike must never be mistaken for an R execution backend.
             raise ProtocolError(
