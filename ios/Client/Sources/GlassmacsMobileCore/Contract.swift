@@ -17,9 +17,10 @@ public struct DocumentRevision: Codable, Hashable, Sendable {
 
     public init(provider: String, documentID: String,
                 revision: String, sha256Hex: String) throws {
-        guard !provider.isEmpty, !documentID.isEmpty, !revision.isEmpty,
-              provider.utf8.count <= 100, documentID.utf8.count <= 1024,
-              revision.utf8.count <= 256 else { throw MobileProtocolError.invalidDocument }
+        let fields = [(provider, 100), (documentID, 1024), (revision, 256)]
+        guard fields.allSatisfy({ !$0.0.isEmpty && $0.0.utf8.count <= $0.1 &&
+            !$0.0.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+        }) else { throw MobileProtocolError.invalidDocument }
         guard Self.validDigest(sha256Hex) else { throw MobileProtocolError.invalidDigest }
         self.provider = provider
         self.documentID = documentID
@@ -32,6 +33,20 @@ public struct DocumentRevision: Codable, Hashable, Sendable {
             (48...57).contains($0) || (97...102).contains($0)
         }
     }
+    private enum CodingKeys: String, CodingKey {
+        case provider, revision
+        case documentID = "document_id"
+        case sha256Hex = "sha256_hex"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            provider: values.decode(String.self, forKey: .provider),
+            documentID: values.decode(String.self, forKey: .documentID),
+            revision: values.decode(String.self, forKey: .revision),
+            sha256Hex: values.decode(String.self, forKey: .sha256Hex))
+    }
 }
 
 public struct SessionIdentity: Codable, Hashable, Sendable {
@@ -41,12 +56,27 @@ public struct SessionIdentity: Codable, Hashable, Sendable {
 
     public init(hostID: String, sessionID: String, incarnation: String) throws {
         let fields = [hostID, sessionID, incarnation]
-        guard fields.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 256 }) else {
+        guard fields.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 256 &&
+            !$0.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+        }) else {
             throw MobileProtocolError.invalidTarget
         }
         self.hostID = hostID
         self.sessionID = sessionID
         self.incarnation = incarnation
+    }
+    private enum CodingKeys: String, CodingKey {
+        case incarnation
+        case hostID = "host_id"
+        case sessionID = "session_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            hostID: values.decode(String.self, forKey: .hostID),
+            sessionID: values.decode(String.self, forKey: .sessionID),
+            incarnation: values.decode(String.self, forKey: .incarnation))
     }
 }
 
@@ -80,6 +110,41 @@ public struct CommandSubmission: Codable, Equatable, Sendable {
         self.operation = operation
         self.payloadUTF8 = payloadUTF8
         self.payloadSHA256Hex = payloadSHA256Hex
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, source, target, operation
+        case requestID = "request_id"
+        case payloadUTF8 = "payload_utf8"
+        case payloadSHA256Hex = "payload_sha256_hex"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let requestString = try values.decode(String.self, forKey: .requestID)
+        guard try values.decode(String.self, forKey: .kind) == "submit",
+              let uuid = UUID(uuidString: requestString),
+              uuid.uuidString.lowercased() == requestString else {
+            throw MobileProtocolError.invalidPayload
+        }
+        try self.init(
+            requestID: uuid,
+            source: values.decode(DocumentRevision.self, forKey: .source),
+            target: values.decode(SessionIdentity.self, forKey: .target),
+            operation: values.decode(RunOperation.self, forKey: .operation),
+            payloadUTF8: values.decode(String.self, forKey: .payloadUTF8),
+            payloadSHA256Hex: values.decode(String.self, forKey: .payloadSHA256Hex))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode("submit", forKey: .kind)
+        try values.encode(requestID.uuidString.lowercased(), forKey: .requestID)
+        try values.encode(source, forKey: .source)
+        try values.encode(target, forKey: .target)
+        try values.encode(operation, forKey: .operation)
+        try values.encode(payloadUTF8, forKey: .payloadUTF8)
+        try values.encode(payloadSHA256Hex, forKey: .payloadSHA256Hex)
     }
 }
 

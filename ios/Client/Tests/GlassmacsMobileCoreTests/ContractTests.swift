@@ -66,6 +66,29 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(cursor.lastCursor, 0)
     }
 
+
+    func testSharedPythonSwiftWireFixture() throws {
+        let path = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Protocol/fixtures/submit-buffer-v0.json")
+        let bytes = try Data(contentsOf: path)
+        let command = try JSONDecoder().decode(CommandSubmission.self, from: bytes)
+        XCTAssertEqual(command.payloadUTF8, "x <- 42\n")
+        XCTAssertEqual(command.target.hostID, "mac-a")
+        XCTAssertEqual(command.source.documentID, "project/x.R")
+        let encoded = try JSONEncoder().encode(command)
+        let before = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? NSDictionary)
+        let after = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? NSDictionary)
+        XCTAssertEqual(after, before)
+        var bad = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        bad["kind"] = "untrusted"
+        let badJSON = try JSONSerialization.data(withJSONObject: bad)
+        XCTAssertThrowsError(try JSONDecoder().decode(CommandSubmission.self, from: badJSON))
+    }
+
     func testPromptReturnDoesNotProveRSuccess() {
         XCTAssertFalse(ExecutionEvidence.promptReturned.provesSuccess)
         XCTAssertFalse(ExecutionEvidence.uncertain.provesSuccess)

@@ -1,0 +1,26 @@
+name: GlassmacsMobile
+options:
+  bundleIdPrefix: org.glassmacs
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  GlassmacsMobileCore:
+    path: ../Client
+targets:
+  GlassmacsMobile:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    dependencies:
+      - package: GlassmacsMobileCore
+        product: GlassmacsMobileCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.glassmacs.mobile
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+        INFOPLIST_KEY_CFBundleDisplayName: Glassmacs
+        INFOPLIST_KEY_UISupportsDocumentBrowser: YES
