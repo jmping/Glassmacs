@@ -1,8 +1,10 @@
+import json
+from pathlib import Path
 import unittest
 from hashlib import sha256
 from uuid import uuid4
 from protocol import (AgentModel, ExecutionTarget, Submission, SourceReference,
-                      ProtocolError, compare_save)
+                      ProtocolError, compare_save, submission_from_wire, submission_to_wire)
 
 
 def mk(agent, raw=b"x <- 42\n", session="R1", incarnation="run-a", request_id=None):
@@ -15,6 +17,21 @@ class ProtocolModelTests(unittest.TestCase):
     def setUp(self):
         self.agent = AgentModel("mac-a")
         self.agent.start_session("R1", "run-a")
+
+
+    def test_shared_swift_python_wire_fixture(self):
+        path = Path(__file__).resolve().parents[1] / "fixtures" / "submit-buffer-v0.json"
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        submission = submission_from_wire(raw)
+        self.assertEqual(submission_to_wire(submission), raw)
+        self.assertEqual(self.agent.submit(submission), "accepted")
+        self.assertEqual(self.agent.submit(submission), "accepted")
+        self.assertRaises(ProtocolError, submission_from_wire, dict(raw, extra=True))
+        self.assertRaises(ProtocolError, submission_from_wire, dict(raw, kind="bad"))
+        self.assertRaises(ProtocolError, submission_from_wire,
+                          dict(raw, payload_utf8="different"))
+        self.assertRaises(ProtocolError, submission_from_wire,
+                          dict(raw, target={"host_id": "mac-a", "session_id": "R1"}))
 
     def test_replay_is_idempotent(self):
         submission = mk(self.agent)
