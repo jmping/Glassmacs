@@ -20,7 +20,7 @@ jobs:
       - name: Validate JSON schema syntax
         run: python3 -m json.tool ios/Protocol/schema/session-v0.schema.json > /dev/null
   swift-client:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
