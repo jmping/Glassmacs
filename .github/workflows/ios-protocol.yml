@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'ios/Protocol/**'
+      - 'ios/Client/**'
       - '.github/workflows/ios-protocol.yml'
   workflow_dispatch:
 jobs:
@@ -18,3 +19,14 @@ jobs:
         run: python3 -m unittest discover -s ios/Protocol/host -p 'test_*.py' -v
       - name: Validate JSON schema syntax
         run: python3 -m json.tool ios/Protocol/schema/session-v0.schema.json > /dev/null
+  swift-client:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.0"
+      - name: Offline Swift mobile contract tests
+        run: swift test --package-path ios/Client

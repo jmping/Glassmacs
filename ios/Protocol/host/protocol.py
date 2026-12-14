@@ -24,9 +24,13 @@ class SourceReference:
     sha256_hex: str
 
     def __post_init__(self):
-        if not all((self.provider, self.document_id, self.revision)):
-            raise ProtocolError("incomplete source identity")
-        if not re.fullmatch(r"[0-9a-f]{64}", self.sha256_hex):
+        fields = ((self.provider, 100), (self.document_id, 1024),
+                  (self.revision, 256))
+        if not all(isinstance(name, str) and name and len(name.encode("utf-8")) <= bound
+                   and not any(ord(c) < 32 or ord(c) == 127 for c in name)
+                   for name, bound in fields):
+            raise ProtocolError("invalid source identity")
+        if not isinstance(self.sha256_hex, str) or not re.fullmatch(r"[0-9a-f]{64}", self.sha256_hex):
             raise ProtocolError("invalid source hash")
 
 
@@ -37,8 +41,10 @@ class ExecutionTarget:
     incarnation: str
 
     def __post_init__(self):
-        if not all((self.host_id, self.session_id, self.incarnation)):
-            raise ProtocolError("incomplete execution identity")
+        if not all(isinstance(name, str) and name and len(name.encode("utf-8")) <= 256
+                   and not any(ord(c) < 32 or ord(c) == 127 for c in name)
+                   for name in (self.host_id, self.session_id, self.incarnation)):
+            raise ProtocolError("invalid execution identity")
 
 
 @dataclass(frozen=True)
@@ -52,15 +58,19 @@ class Submission:
 
     def __post_init__(self):
         try:
+            if not isinstance(self.request_id, str):
+                raise ValueError("request_id must be text")
             u = uuid.UUID(self.request_id)
-        except (ValueError, AttributeError) as exc:
+        except (ValueError, AttributeError, TypeError) as exc:
             raise ProtocolError("request_id must be UUID") from exc
         if str(u) != self.request_id:
             raise ProtocolError("request_id must be canonical UUID")
         if self.operation not in ("line", "selection", "paragraph", "buffer"):
             raise ProtocolError("unsupported operation")
-        if len(self.payload) > 1_000_000:
-            raise ProtocolError("source payload exceeds 1MB")
+        if not isinstance(self.payload, bytes) or len(self.payload) > 1_000_000:
+            raise ProtocolError("invalid or excessive source payload")
+        if not isinstance(self.payload_sha256_hex, str) or not re.fullmatch(r"[0-9a-f]{64}", self.payload_sha256_hex):
+            raise ProtocolError("invalid payload digest")
         if sha256(self.payload).hexdigest() != self.payload_sha256_hex:
             raise ProtocolError("payload bytes do not match declared digest")
         if self.operation == "buffer" and self.source.sha256_hex != self.payload_sha256_hex:
@@ -188,3 +198,55 @@ def compare_save(base_sha256: str, current_sha256: str, new_sha256: str) -> str:
     if base_sha256 != current_sha256:
         return "conflict"
     return "write"
+
+
+def _strict_fields(value, required: set[str]):
+    if not isinstance(value, dict) or set(value) != required:
+        raise ProtocolError("unexpected or missing authorized fields")
+
+
+def submission_from_wire(envelope: dict) -> Submission:
+    """Decode one v0 command without evaluating or dispatching it.
+
+    A future SSH-backed entry point must authenticate the calling user and
+    authorize the target independently before invoking AgentModel.submit.
+    """
+    _strict_fields(envelope, {"kind", "request_id", "source", "target",
+                              "operation", "payload_utf8", "payload_sha256_hex"})
+    if envelope["kind"] != "submit":
+        raise ProtocolError("unsupported envelope")
+    _strict_fields(envelope["source"],
+                   {"provider", "document_id", "revision", "sha256_hex"})
+    _strict_fields(envelope["target"],
+                   {"host_id", "session_id", "incarnation"})
+    payload = envelope["payload_utf8"]
+    if not isinstance(payload, str):
+        raise ProtocolError("source payload must be Unicode text")
+    try:
+        raw = payload.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ProtocolError("source payload cannot be encoded as UTF-8") from exc
+    source = SourceReference(**envelope["source"])
+    target = ExecutionTarget(**envelope["target"])
+    return Submission(envelope["request_id"], source, target,
+                      envelope["operation"], raw,
+                      envelope["payload_sha256_hex"])
+
+
+def submission_to_wire(submission: Submission) -> dict:
+    """Create the exact typed JSON envelope; caller supplies transport."""
+    return {
+        "kind": "submit",
+        "request_id": submission.request_id,
+        "source": {"provider": submission.source.provider,
+                   "document_id": submission.source.document_id,
+                   "revision": submission.source.revision,
+                   "sha256_hex": submission.source.sha256_hex},
+        "target": {"host_id": submission.target.host_id,
+                   "session_id": submission.target.session_id,
+                   "incarnation": submission.target.incarnation},
+        "operation": submission.operation,
+        "payload_utf8": submission.payload.decode("utf-8"),
+        "payload_sha256_hex": submission.payload_sha256_hex,
+    }
+

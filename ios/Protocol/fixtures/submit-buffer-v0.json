@@ -1,0 +1,18 @@
+{
+  "kind": "submit",
+  "request_id": "00000000-0000-4000-8000-000000000001",
+  "source": {
+    "provider": "files",
+    "document_id": "project/x.R",
+    "revision": "rev-1",
+    "sha256_hex": "9452e38f151b3b5c29ab386ec97e54876391638ab4e31a6b01413b70fee67f61"
+  },
+  "target": {
+    "host_id": "mac-a",
+    "session_id": "R1",
+    "incarnation": "run-a"
+  },
+  "operation": "buffer",
+  "payload_utf8": "x <- 42\n",
+  "payload_sha256_hex": "9452e38f151b3b5c29ab386ec97e54876391638ab4e31a6b01413b70fee67f61"
+}
