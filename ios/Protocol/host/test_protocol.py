@@ -8,7 +8,7 @@ from protocol import (AgentModel, ExecutionTarget, Submission, SourceReference,
 def mk(agent, raw=b"x <- 42\n", session="R1", incarnation="run-a", request_id=None):
     target = ExecutionTarget(agent.host_id, session, incarnation)
     source = SourceReference("files", "project/x.R", "rev-1", sha256(raw).hexdigest())
-    return Submission(request_id or str(uuid4()), source, target, "buffer", raw)
+    return Submission(request_id or str(uuid4()), source, target, "buffer", raw, sha256(raw).hexdigest())
 
 
 class ProtocolModelTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class ProtocolModelTests(unittest.TestCase):
         self.assertRaises(ProtocolError, self.agent.submit,
                           Submission(str(uuid4()), mk(self.agent).source,
                                      ExecutionTarget("other-host", "R1", "run-a"),
-                                     "buffer", b"x <- 42\n"))
+                                     "buffer", b"x <- 42\n", sha256(b"x <- 42\n").hexdigest()))
         self.agent.start_session("R1", "run-b")
         self.assertRaises(ProtocolError, self.agent.submit, mk(self.agent))
 
@@ -62,9 +62,28 @@ class ProtocolModelTests(unittest.TestCase):
         raw = b"1 + 1"
         self.assertRaises(ProtocolError, Submission,
                           str(uuid4()), mk(self.agent).source,
-                          self.agent.sessions["R1"].target, "buffer", raw)
+                          self.agent.sessions["R1"].target, "buffer", raw, sha256(raw).hexdigest())
         huge = b"a" * 1_000_001
         self.assertRaises(ProtocolError, mk, self.agent, huge)
+
+    def test_selection_tracks_entire_source_and_payload_independently(self):
+        whole = b"x <- 42\nprint(x)\n"
+        selected = b"print(x)\n"
+        source = SourceReference("files", "project/x.R", "rev-1", sha256(whole).hexdigest())
+        sub = Submission(str(uuid4()), source, self.agent.sessions["R1"].target,
+                         "selection", selected, sha256(selected).hexdigest())
+        self.assertEqual(self.agent.submit(sub), "accepted")
+        self.assertRaises(ProtocolError, Submission, str(uuid4()), source,
+                          self.agent.sessions["R1"].target, "buffer", selected,
+                          sha256(selected).hexdigest())
+
+    def test_reject_invalid_utf8(self):
+        payload = bytes([0xff])
+        source = SourceReference("files", "project/x.R", "rev-1",
+                                 sha256(payload).hexdigest())
+        self.assertRaises(ProtocolError, Submission, str(uuid4()), source,
+                          self.agent.sessions["R1"].target, "buffer", payload,
+                          sha256(payload).hexdigest())
 
     def test_save_compare_without_overwrite(self):
         h = lambda b: sha256(b).hexdigest()
