@@ -1,0 +1,21 @@
+name: iOS document editor build
+on:
+  pull_request:
+    paths:
+      - 'ios/App/**'
+      - 'ios/Client/**'
+      - '.github/workflows/ios-app.yml'
+  workflow_dispatch:
+jobs:
+  ios-simulator-build:
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: cd ios/App && xcodegen generate
+      - name: Build for generic iOS simulator, no signing
+        run: xcodebuild -project ios/App/GlassmacsMobile.xcodeproj -scheme GlassmacsMobile -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build -quiet
