@@ -48,6 +48,7 @@ class Submission:
     target: ExecutionTarget
     operation: str
     payload: bytes
+    payload_sha256_hex: str
 
     def __post_init__(self):
         try:
@@ -60,8 +61,14 @@ class Submission:
             raise ProtocolError("unsupported operation")
         if len(self.payload) > 1_000_000:
             raise ProtocolError("source payload exceeds 1MB")
-        if sha256(self.payload).hexdigest() != self.source.sha256_hex:
-            raise ProtocolError("source bytes do not match declared revision")
+        if sha256(self.payload).hexdigest() != self.payload_sha256_hex:
+            raise ProtocolError("payload bytes do not match declared digest")
+        if self.operation == "buffer" and self.source.sha256_hex != self.payload_sha256_hex:
+            raise ProtocolError("buffer execution must match exact source revision")
+        try:
+            self.payload.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ProtocolError("payload must be UTF-8 source") from exc
 
 
 @dataclass
