@@ -1,0 +1,20 @@
+name: iOS protocol foundation
+on:
+  pull_request:
+    paths:
+      - 'ios/Protocol/**'
+      - '.github/workflows/ios-protocol.yml'
+  workflow_dispatch:
+jobs:
+  host-contract:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check host protocol syntax
+        run: python3 -m compileall -q ios/Protocol/host
+      - name: Protocol invariant tests
+        run: python3 -m unittest discover -s ios/Protocol/host -p 'test_*.py' -v
+      - name: Validate JSON schema syntax
+        run: python3 -m json.tool ios/Protocol/schema/session-v0.schema.json > /dev/null
