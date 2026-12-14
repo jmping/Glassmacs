@@ -112,7 +112,8 @@
         "target",
         "source",
         "operation",
-        "payload_utf8"
+        "payload_utf8",
+        "payload_sha256_hex"
       ],
       "properties": {
         "kind": {
@@ -139,8 +140,12 @@
         "payload_utf8": {
           "type": "string",
           "maxLength": 1000000
+        },
+        "payload_sha256_hex": {
+          "$ref": "#/$defs/hash"
         }
-      }
+      },
+      "description": "UTF-8 payload digest is distinct from the whole-document source revision; for a buffer operation the two SHA-256 values must match. Cross-field validation occurs in the agent, not this JSON schema."
     },
     "event": {
       "type": "object",
