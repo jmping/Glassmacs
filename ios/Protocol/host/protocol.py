@@ -30,7 +30,7 @@ class SourceReference:
                    and not any(ord(c) < 32 or ord(c) == 127 for c in name)
                    for name, bound in fields):
             raise ProtocolError("invalid source identity")
-        if not re.fullmatch(r"[0-9a-f]{64}", self.sha256_hex):
+        if not isinstance(self.sha256_hex, str) or not re.fullmatch(r"[0-9a-f]{64}", self.sha256_hex):
             raise ProtocolError("invalid source hash")
 
 
@@ -58,15 +58,19 @@ class Submission:
 
     def __post_init__(self):
         try:
+            if not isinstance(self.request_id, str):
+                raise ValueError("request_id must be text")
             u = uuid.UUID(self.request_id)
-        except (ValueError, AttributeError) as exc:
+        except (ValueError, AttributeError, TypeError) as exc:
             raise ProtocolError("request_id must be UUID") from exc
         if str(u) != self.request_id:
             raise ProtocolError("request_id must be canonical UUID")
         if self.operation not in ("line", "selection", "paragraph", "buffer"):
             raise ProtocolError("unsupported operation")
-        if len(self.payload) > 1_000_000:
-            raise ProtocolError("source payload exceeds 1MB")
+        if not isinstance(self.payload, bytes) or len(self.payload) > 1_000_000:
+            raise ProtocolError("invalid or excessive source payload")
+        if not isinstance(self.payload_sha256_hex, str) or not re.fullmatch(r"[0-9a-f]{64}", self.payload_sha256_hex):
+            raise ProtocolError("invalid payload digest")
         if sha256(self.payload).hexdigest() != self.payload_sha256_hex:
             raise ProtocolError("payload bytes do not match declared digest")
         if self.operation == "buffer" and self.source.sha256_hex != self.payload_sha256_hex:
