@@ -1444,5 +1444,29 @@
         (let ((kill-buffer-query-functions nil)) (kill-buffer buffer)))
       (delete-directory dir t))))
 
+(ert-deftest glassmacs-r-interrupt-fences-dispatch-until-result ()
+  (gs-test--with-env
+   (let* ((process (gs-test--proc "R"))
+          (session (glassmacs-sessions-register process))
+          (running (glassmacs-queue-submit "slow()" session))
+          (dir (make-temp-file "glassmacs-fence-test-" t))
+          receipt)
+     (unwind-protect
+         (cl-letf (((symbol-function 'interrupt-process) #'ignore)
+                   ((symbol-function 'glassmacs-sessions--submission-result)
+                    (lambda (_) receipt)))
+           (setf (glassmacs-entry-job-directory running) dir)
+           (glassmacs-queue-interrupt session)
+           (process-put process 'busy nil)
+           (let ((fresh (glassmacs-queue-submit "fresh()" session)))
+             (should (eq (glassmacs-entry-state fresh) 'pending))
+             (should (= 1 (length gs-test--sent)))
+             (should-error (glassmacs-queue-resume session) :type 'user-error)
+             (setq receipt 'uncertain)
+             (glassmacs-sessions--pump session)
+             (should (eq (glassmacs-entry-state fresh) 'running))
+             (should-not (file-exists-p dir))))
+       (when (file-directory-p dir) (delete-directory dir t))))))
+
 (provide 'test-glassmacs-sessions)
 ;;; test-glassmacs-sessions.el ends here

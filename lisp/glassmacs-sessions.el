@@ -1202,7 +1202,7 @@ when no live target exists or SOURCE is blank."
         (running (glassmacs-queue-running session)))
     ;; A signal can arrive while R is still draining input. Do not dispatch
     ;; merely because ESS saw prompt-shaped output from an interrupted job.
-    (when-let* ((interrupted (process-get process 'glassmacs-interrupted-job)))
+    (when-let* ((interrupted (and process (process-get process 'glassmacs-interrupted-job))))
       (when (and (not (process-get process 'busy))
                  (glassmacs-sessions--submission-result interrupted))
         (glassmacs-sessions--cleanup-job interrupted)
