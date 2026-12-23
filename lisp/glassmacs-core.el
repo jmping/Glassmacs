@@ -41,6 +41,7 @@ A failure is reported as a warning rather than aborting startup."
   (require 'package)
   (setq user-emacs-directory (file-name-as-directory glassmacs-home)
         package-user-dir (expand-file-name "elpa" glassmacs-home)
+        package-archive-priorities '(("gnu" . 20) ("nongnu" . 10) ("melpa" . 0))
         package-archives
         '(("gnu" . "https://elpa.gnu.org/packages/")
           ("nongnu" . "https://elpa.nongnu.org/nongnu/")

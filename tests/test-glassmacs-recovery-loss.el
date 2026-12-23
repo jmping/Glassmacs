@@ -303,5 +303,114 @@ A remote file is asked about by name, and its text is never copied."
           (glassmacs-recovery--startup)
           (should (= 2 (length questions))))))))
 
+(ert-deftest glassmacs-recovery-interrupted-rename-only-repairs-known-states ()
+  (glassmacs-loss-test--with
+    (let ((marker (glassmacs-recovery--transaction-path))
+          (index (glassmacs-recovery--manifest-path))
+          (new '(:version 1 :buffers nil)))
+      (dolist (state '(before after conflict))
+        (glassmacs-recovery--write-private
+         marker (prin1-to-string (list :version 1 :index "buffers.eldata"
+                                      :old nil :new new)))
+        (unless (eq state 'before)
+          (glassmacs-recovery--write-private
+           index (prin1-to-string (if (eq state 'after) new
+                                    '(:version 1 :buffers ((:id "other")))))))
+        (if (eq state 'conflict)
+            (progn
+              (should-error (glassmacs-recovery--with-writer #'ignore))
+              (should (file-exists-p marker)))
+          (glassmacs-recovery--with-writer #'ignore)
+          (should-not (file-exists-p marker))
+          (should (equal (glassmacs-recovery--read-index "buffers.eldata")
+                         (and (eq state 'after) new))))))))
+
+(ert-deftest glassmacs-recovery-partial-backup-retains-last-good-copy ()
+  (glassmacs-loss-test--with
+    (let* ((large (glassmacs-loss-test--document "large.csv" "old"))
+           (small (glassmacs-loss-test--document "small.R" "a"))
+           (glassmacs-recovery-max-buffer-bytes 8)
+           warning)
+      (should (glassmacs-recovery--periodic-snapshot))
+      (with-current-buffer large (insert "123456789"))
+      (with-current-buffer small (insert "b"))
+      (cl-letf (((symbol-function 'display-warning)
+                 (lambda (_ text &rest _) (setq warning text))))
+        (should-not (glassmacs-recovery--periodic-snapshot)))
+      (should (string-match-p "large.csv" warning))
+      (should-error (glassmacs-recovery-preserve))
+      (dolist (pair (list (cons large "old") (cons small "ab")))
+        (let* ((index (glassmacs-recovery--read-index (glassmacs-recovery--session-index)))
+               (record (cl-find (glassmacs-recovery--known-id (car pair))
+                                (plist-get index :buffers)
+                                :key (lambda (r) (plist-get r :id)) :test #'equal)))
+          (with-temp-buffer
+            (insert-file-contents (expand-file-name (plist-get record :snapshot)
+                                                    glassmacs-recovery-directory))
+            (should (equal (buffer-string) (cdr pair)))))))))
+
+(ert-deftest glassmacs-recovery-rotation-respects-preserved-versions ()
+  (glassmacs-loss-test--with
+    (let ((doc (glassmacs-loss-test--document "rotate.R" "a")))
+      (glassmacs-recovery-preserve)
+      (dotimes (_ 4)
+        (should (glassmacs-recovery--periodic-snapshot))
+        (with-current-buffer doc (insert "b")))
+      (should (= 2 (length (directory-files glassmacs-recovery-directory nil "\\.text\\'"))))
+      (should-not (glassmacs-recovery--reclaimable-files)))))
+
+(ert-deftest glassmacs-recovery-ignores-original-coding-cookie ()
+  (glassmacs-loss-test--with
+    (let* ((text "# -*- coding: latin-1 -*-\ncafé")
+           (doc (glassmacs-loss-test--document "accent.R" text)))
+      (glassmacs-recovery-preserve)
+      (with-current-buffer doc (set-buffer-modified-p nil))
+      (kill-buffer doc)
+      (glassmacs-recovery-restore)
+      (with-current-buffer "accent.R (Recovered)"
+        (should (equal (buffer-string) text))))))
+
+(ert-deftest glassmacs-close-indirect-chunk-discards-the-document ()
+  (glassmacs-loss-test--with
+    (let* ((base (glassmacs-loss-test--document "report.Rmd" "edited"))
+           (chunk (make-indirect-buffer base "report-chunk"))
+           (calls 0))
+      (switch-to-buffer chunk)
+      (cl-letf (((symbol-function 'read-multiple-choice)
+                 (lambda (&rest _) (cl-incf calls) '(?d))))
+        (should (glassmacs--close-documents-in-windows (list (selected-window)))))
+      (should (= calls 1))
+      (should-not (buffer-live-p base))
+      (should-not (buffer-live-p chunk)))))
+
+(ert-deftest glassmacs-close-indirect-chunk-keeps-sibling-view ()
+  (glassmacs-loss-test--with
+    (let* ((base (glassmacs-loss-test--document "shared.Rmd" "edited"))
+           (chunk (make-indirect-buffer base "shared-chunk")))
+      (switch-to-buffer chunk)
+      (set-window-buffer (split-window) base)
+      (should (glassmacs--close-documents-in-windows (list (selected-window))))
+      (should (buffer-modified-p base))
+      (should (buffer-live-p chunk)))))
+
+(ert-deftest glassmacs-customize-matches-before-and-after-mode-setup ()
+  (with-temp-buffer
+    (rename-buffer "*Customize Group: Glassmacs*" t)
+    (should (glassmacs--preferences-buffer-p (buffer-name) nil))
+    (rename-buffer "ordinary" t)
+    (should-not (glassmacs--preferences-buffer-p (current-buffer) nil))
+    (setq major-mode 'Custom-mode)
+    (should (glassmacs--preferences-buffer-p (current-buffer) nil)))
+  (should (memq #'glassmacs-buffer-placement--context-menu context-menu-functions)))
+
+(ert-deftest glassmacs-shiny-unsaved-sibling-can-cancel-launch ()
+  (glassmacs-loss-test--with
+    (let* ((dir glassmacs-recovery-directory)
+           (doc (glassmacs-loss-test--document "server.R" "edit"
+                                               (expand-file-name "server.R" dir))))
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) nil)))
+        (should-error (glassmacs-shiny--save-app-sources dir) :type 'user-error)
+        (should (buffer-modified-p doc))))))
+
 (provide 'test-glassmacs-recovery-loss)
 ;;; test-glassmacs-recovery-loss.el ends here

@@ -194,7 +194,8 @@ Buffers that share their text share the identifier."
       (error "Refusing symlinked recovery index: %s" filename))
     (when (file-readable-p path)
       (with-temp-buffer
-        (insert-file-contents path)
+        (let ((coding-system-for-read 'utf-8-unix))
+          (insert-file-contents path))
         (let* ((read-eval nil)
                (data (read (current-buffer))))
           (skip-chars-forward " \t\r\n")
@@ -282,7 +283,76 @@ Report an unreadable index and leave it in place."
   "Return the durable in-flight recovery transaction path."
   (expand-file-name "transaction.eldata" glassmacs-recovery-directory))
 
+(defun glassmacs-recovery--resolve-marker ()
+  "Accept only a provable commit or rollback of an atomic index rename.
+Never write an index based on marker data.  Leave ambiguous cases for review."
+  (when (glassmacs-recovery--transaction-pending-p)
+    (let* ((tx (glassmacs-recovery--read-index "transaction.eldata"))
+           (index (plist-get tx :index))
+           (old (plist-get tx :old))
+           (new (plist-get tx :new))
+           (case-fold-search nil))
+      (unless (and (stringp index)
+                   (or (equal index "buffers.eldata")
+                       (string-match-p "\\`crash\\(?:-[-0-9A-Za-z]+\\)?\\.eldata\\'" index))
+                   (plist-member tx :old)
+                   (eq (plist-get new :version) 1)
+                   (plist-member new :buffers)
+                   (listp (plist-get new :buffers))
+                   (not (glassmacs-recovery--owner-running-p (plist-get tx :owner)))
+                   (let ((current (glassmacs-recovery--read-index index)))
+                     (and (or current
+                              (not (file-exists-p
+                                    (expand-file-name index glassmacs-recovery-directory))))
+                          (or (equal current old) (equal current new)))))
+        (error "Cannot reconcile recovery transaction. Inspect transaction.eldata"))
+      (delete-file (glassmacs-recovery--transaction-path)))))
+
+(defun glassmacs-recovery--with-writer (function)
+  "Serialize marker repair and publication across local Emacs processes."
+  (let ((path (glassmacs-recovery--transaction-path))
+        (create-lockfiles t))
+    (when (file-locked-p path)
+      (error "Another recovery write is active"))
+    ;; Lock independently of the visited document's modification state.
+    (with-temp-buffer
+      (insert "writer")
+      (cl-letf (((symbol-function 'ask-user-about-lock)
+                 (lambda (&rest _) (error "Another recovery write is active"))))
+        (lock-buffer path))
+      (unwind-protect
+          (progn
+            (unless (eq t (file-locked-p path))
+              (error "Could not lock recovery directory"))
+            (glassmacs-recovery--resolve-marker)
+            (funcall function))
+        (unlock-buffer path)))))
+
+(defun glassmacs-recovery--prune-replaced (old records)
+  "Remove only replaced versions of the same document after publication.
+Leave closed documents and unrelated orphans to the quarantine policy."
+  (let ((protected (glassmacs-recovery--protected-files)))
+    (dolist (record (plist-get old :buffers))
+      (let* ((id (plist-get record :id))
+             (name (plist-get record :snapshot))
+             (next (and id (cl-find id records :key (lambda (r) (plist-get r :id))
+                                   :test #'equal))))
+        (when (and (stringp id) (stringp name)
+                   (string-prefix-p (concat id "-") name)
+                   (string-suffix-p ".text" name)
+                   (equal name (file-name-nondirectory name))
+                   (plist-get next :snapshot)
+                   (not (member name protected)))
+          (let ((path (expand-file-name name glassmacs-recovery-directory)))
+            (when (and (not (file-symlink-p path)) (file-regular-p path))
+              (delete-file path))))))))
+
 (defun glassmacs-recovery--write-index-transaction (index records &optional windows)
+  "Publish RECORDS and WINDOWS under the recovery writer lock."
+  (glassmacs-recovery--with-writer
+   (lambda () (glassmacs-recovery--publish index records windows))))
+
+(defun glassmacs-recovery--publish (index records &optional windows)
   "Publish RECORDS to INDEX with an in-flight transaction marker.
 A failed publication retains the marker, preventing reclamation."
   (glassmacs-recovery--require-clean-transaction)
@@ -295,9 +365,13 @@ A failed publication retains the marker, preventing reclamation."
                         (list :owner (glassmacs-recovery--owner))))))
     (glassmacs-recovery--write-private
      marker (prin1-to-string
-             (list :version 1 :index index :old old :new new)))
+             (list :version 1 :index index :old old :new new
+                   :owner (glassmacs-recovery--owner))))
     (glassmacs-recovery--write-private target (prin1-to-string new))
-    (delete-file marker)))
+    (delete-file marker)
+    (when (and old (equal index glassmacs-recovery--session-index))
+      (with-demoted-errors "Glassmacs snapshot cleanup skipped: %S"
+        (glassmacs-recovery--prune-replaced old records)))))
 
 (defun glassmacs-recovery--transaction-pending-p ()
   "Return non-nil if an incomplete index transaction needs review."
@@ -441,7 +515,8 @@ Return the number of recorded buffers.  Never write original documents."
       (error "Refusing symlinked recovery manifest"))
     (when (file-readable-p path)
       (with-temp-buffer
-        (insert-file-contents path)
+        (let ((coding-system-for-read 'utf-8-unix))
+          (insert-file-contents path))
         (let ((read-eval nil))
           (let ((data (read (current-buffer))))
             (skip-chars-forward " \t\r\n")
@@ -658,7 +733,8 @@ The preserved list is removed once this session protects its documents."
                              (format "%s (Recovered)"
                                      (string-trim name "[ *]+" "[ *]+")))))
                 (with-current-buffer buffer
-                  (insert-file-contents snapshot-path)
+                  (let ((coding-system-for-read 'utf-8-unix))
+                    (insert-file-contents snapshot-path))
                   (glassmacs-recovery--set-id buffer id)
                   (setq-local buffer-file-name nil)
                   (setq-local glassmacs-recovery-source-file file)
@@ -726,7 +802,8 @@ Snapshot files are retained for manual recovery until explicit cleanup."
     (if (not (file-exists-p path))
         nil
       (with-temp-buffer
-        (insert-file-contents path)
+        (let ((coding-system-for-read 'utf-8-unix))
+          (insert-file-contents path))
         (let* ((read-eval nil)
                (data (read (current-buffer))))
           (skip-chars-forward " \t\r\n")
@@ -850,9 +927,10 @@ A positive retain decision resets the review count for the item."
   "Offer preserved documents or crash snapshots on startup."
   (unless noninteractive
     (when (glassmacs-recovery--transaction-pending-p)
-      (display-warning 'glassmacs-recovery
-                       "Interrupted recovery transaction: automatic cleanup disabled"
-                       :warning))
+      (condition-case err
+          (glassmacs-recovery--with-writer #'ignore)
+        (error (display-warning 'glassmacs-recovery (error-message-string err)
+                                :warning))))
     (glassmacs-recovery--quarantine-review)
     ;; Offer both.  Answering one question must not hide the other list.
     (when (and (file-readable-p (glassmacs-recovery--manifest-path))
@@ -1227,15 +1305,32 @@ Write this session's own crash index only.  Return non-nil on success."
           (glassmacs-recovery--ensure-directory)
           ;; Include clean, file-backed documents so a forced quit can
           ;; reconstruct visible source windows, not just dirty snapshots.
-          (let ((records (mapcar #'glassmacs-recovery--snapshot
-                                 (glassmacs-recovery--documents)))
-                (windows (glassmacs-recovery--open-window-records)))
-            (if (or records windows)
-                (glassmacs-recovery--write-index-transaction
-                 index records windows)
-              ;; Nothing is open any more, so there is nothing to recover.
-              (glassmacs-recovery--delete-index index)))
-          t)
+          (let ((previous (plist-get (glassmacs-recovery--read-index index) :buffers))
+                (windows (glassmacs-recovery--open-window-records))
+                records failures)
+            (dolist (buffer (glassmacs-recovery--documents))
+              (condition-case problem
+                  (push (glassmacs-recovery--snapshot buffer) records)
+                (error
+                 (push (format "%s (%s)" (buffer-name buffer)
+                               (error-message-string problem)) failures)
+                 ;; Preserve the last good version, never label it current.
+                 (when-let* ((id (glassmacs-recovery--known-id buffer))
+                             (prior (cl-find id previous :test #'equal
+                                             :key (lambda (r) (plist-get r :id))))
+                             (snapshot (plist-get prior :snapshot)))
+                   (push prior records)))))
+            (cond
+             ((or records windows)
+              (glassmacs-recovery--write-index-transaction
+               index (nreverse records) windows))
+             ((null failures) (glassmacs-recovery--delete-index index)))
+            (when failures
+              (display-warning 'glassmacs-recovery
+                               (concat "Latest edits not backed up: "
+                                       (string-join (nreverse failures) ", "))
+                               :warning))
+            (null failures)))
       (error (display-warning 'glassmacs-recovery
                               (error-message-string err) :warning)
              nil))))
@@ -1261,7 +1356,6 @@ without a review; the next startup then offers them."
            #'glassmacs-recovery--periodic-snapshot))))
 
 (add-hook 'emacs-startup-hook #'glassmacs-recovery--startup)
-(glassmacs-recovery-start)
 
 (provide 'glassmacs-recovery)
 ;;; glassmacs-recovery.el ends here

@@ -40,9 +40,16 @@
                                           (file-name-directory
                                            (or load-file-name buffer-file-name))))))))
 (when (file-readable-p custom-file)
-  (load custom-file nil 'nomessage))
+  (condition-case err
+      (load custom-file nil 'nomessage)
+    (error (display-warning 'glassmacs
+                            (format "Could not finish loading %s: %s"
+                                    custom-file (error-message-string err))
+                            :warning))))
+(glassmacs-recovery-start)
 ;; After custom.el, so the user's environment preferences apply.
 (glassmacs-environment-initialize)
+(glassmacs-spelling-configure)
 (glassmacs-editing-apply)
 ;; Use the familiar macOS insertion caret unless the user customized it.
 (unless (get 'cursor-type 'saved-value)
