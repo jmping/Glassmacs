@@ -3,18 +3,19 @@
 ;; Session lifecycle tracking and a conservative per-session FIFO queue for
 ;; R commands.  ESS keeps ownership of processes, buffers and process
 ;; filters; this file only observes ESS processes (via the `busy' process
-;; property ESS maintains), sends through `ess-send-string', and polls with a
-;; timer, so Emacs is never blocked waiting for R.
+;; property ESS maintains), sends a short command through `ess-send-string',
+;; and polls for completion without waiting synchronously for R evaluation.
 ;;
-;; Completion means "ESS reports R is back at its primary prompt".  It does
-;; NOT mean the R code succeeded: R-level errors are not detected.  Any
-;; situation where execution status cannot be established is recorded as
-;; `uncertain' and is never replayed automatically.
+;; A queued submission is a private UTF-8 source file evaluated as one unit.
+;; R publishes its outcome to a private result file before returning to the
+;; prompt. Prompt-shaped user output alone cannot complete an entry.
+;; Uncertain work is never replayed automatically.
 
 (require 'cl-lib)
 (require 'comint)
 (require 'project)
 (require 'subr-x)
+(require 'json)
 (require 'glassmacs-presentation-model)
 (require 'glassmacs-dialogs)
 
@@ -30,6 +31,11 @@
 (defconst glassmacs-r-output-suppressed-marker
   "\n[Glassmacs: additional R output suppressed; output is not retained]\n"
   "Text shown when an R output budget is exceeded or display is stopped.")
+
+(defcustom glassmacs-r-pause-queue-on-error t
+  "Pause queued commands after an R evaluation error until Resume Queue."
+  :type 'boolean
+  :group 'glassmacs-sessions)
 
 (defconst glassmacs-sessions-poll-interval 0.1
   "Seconds between nonblocking queue polls while work is outstanding.")
@@ -54,7 +60,8 @@
   ;; command: it may depend on that command, so it waits for Resume while
   ;; commands submitted after the interrupt still run.
   (held nil)
-  reason submitted-at started-at finished-at removed-at original-position)
+  reason submitted-at started-at finished-at removed-at original-position
+  job-directory)
 
 (defvar glassmacs-sessions--list nil "Registered sessions, oldest first.")
 (defvar glassmacs-sessions--counter 0)
@@ -153,8 +160,11 @@ Trim the history to `glassmacs-sessions-history-limit' events."
   (and (processp process) (eq (process-status process) 'run)))
 
 (defun glassmacs-sessions--process-busy-p (process)
-  "Return non-nil when ESS marks PROCESS busy."
-  (process-get process 'busy))
+  "Return non-nil when ESS or a tracked submission is busy."
+  (and process
+       (or (process-get process 'busy)
+           (when-let* ((session (glassmacs-sessions-find process)))
+             (glassmacs-queue-running session)))))
 
 (defun glassmacs-sessions--continuation-p (process)
   "Whether R in PROCESS is waiting for the rest of an incomplete expression.
@@ -204,8 +214,11 @@ Do not change process markers or feed synthetic text through ESS filters."
       (let ((inhibit-read-only t)
             (text (concat
                    (mapconcat (lambda (line) (concat "> " line))
-                              (split-string (string-trim-right source) "\n")
+                              (split-string (string-trim-right
+                                             (substring source 0 (min 4000 (length source)))) "\n")
                               "\n")
+                   (when (> (length source) 4000)
+                     "\n[Glassmacs: full submission available in queue history]")
                    "\n")))
         (save-excursion
           (goto-char (process-mark process))
@@ -218,6 +231,82 @@ Do not change process markers or feed synthetic text through ESS filters."
   ;; ESS's presend hooks consult buffer-local state of the process buffer.
   (with-current-buffer (process-buffer process)
     (funcall (intern "ess-send-string") process string)))
+
+(defun glassmacs-sessions--cleanup-job (entry)
+  "Remove ENTRY's private staging directory after R is done using it."
+  (when-let* ((directory (glassmacs-entry-job-directory entry)))
+    (condition-case err
+        (progn
+          (when (file-directory-p directory)
+            (delete-directory directory t))
+          (setf (glassmacs-entry-job-directory entry) nil))
+      (file-error (message "Glassmacs: cannot remove R submission files: %s"
+                           (error-message-string err))))))
+
+(defun glassmacs-sessions--job-write (path contents)
+  (let ((coding-system-for-write 'utf-8-unix))
+    (write-region contents nil path nil 'silent))
+  (set-file-modes path #o600))
+
+(defun glassmacs-sessions--dispatch (process entry)
+  "Stage ENTRY on the local R host, then send only a short source command.
+Do not send a script piecemeal through a terminal. Remote processes need a
+host-specific staging adapter and must not receive local filesystem paths."
+  (let* ((buffer (process-buffer process))
+         (directory (and (buffer-live-p buffer)
+                         (buffer-local-value 'default-directory buffer))))
+    (when (or (and directory (file-remote-p directory))
+              (process-get process 'remote)
+              (member (file-name-nondirectory (or (car (process-command process)) ""))
+                      '("ssh" "mosh")))
+      (user-error "Queued R execution needs a host-local staging adapter for remote R"))
+    (let* ((default-directory temporary-file-directory)
+           (job (make-temp-file "glassmacs-r-" t))
+           (source (expand-file-name "source.R" job))
+           (wrapper (expand-file-name "run.R" job))
+           (result (expand-file-name "result" job))
+           (pending (expand-file-name "result.pending" job))
+           (command (format "base::source(%s,local=base::new.env(parent=base::baseenv()),encoding=\"UTF-8\")"
+                            (json-encode-string wrapper))))
+      (setf (glassmacs-entry-job-directory entry) job)
+      (set-file-modes job #o700)
+      (unless (< (string-bytes (encode-coding-string command 'utf-8)) 1000)
+        (error "R submission staging path is too long for the terminal"))
+      (glassmacs-sessions--job-write source (glassmacs-entry-source entry))
+      (glassmacs-sessions--job-write
+       wrapper
+       (format (concat "outcome <- tryCatch({source(%s,local=.GlobalEnv,"
+                       "encoding=\"UTF-8\",print.eval=TRUE); \"completed\"},\n"
+                       "error=function(e) {message(conditionMessage(e)); \"failed\"},\n"
+                       "interrupt=function(e) {\"interrupted\"})\n"
+                       "writeLines(outcome,%s)\n"
+                       "if (!file.rename(%s,%s)) stop(\"Glassmacs result publication failed\")\n")
+               (json-encode-string source)
+               (json-encode-string pending)
+               (json-encode-string pending)
+               (json-encode-string result)))
+      (glassmacs-sessions--send process command))))
+
+(defun glassmacs-sessions--submission-result (entry)
+  "Return ENTRY's published R result, or nil while it is unknown.
+A missing or malformed receipt never implies success."
+  (when-let* ((job (glassmacs-entry-job-directory entry)))
+    (let ((path (expand-file-name "result" job)))
+      (when (and (not (file-symlink-p path)) (file-regular-p path))
+        (condition-case nil
+            (with-temp-buffer
+              (insert-file-contents-literally path nil 0 32)
+              (pcase (buffer-string)
+                ("completed\n" 'completed)
+                ("failed\n" 'failed)
+                ("interrupted\n" 'uncertain)))
+          (file-error nil))))))
+
+(defun glassmacs-sessions--running-result (process)
+  "Whether output from PROCESS may end the current submitted command."
+  (let* ((session (glassmacs-sessions-find process))
+         (entry (and session (glassmacs-queue-running session))))
+    (or (null entry) (glassmacs-sessions--submission-result entry))))
 
 (defun glassmacs-r--output-prompt-suffix (regexp string)
   "Return a final primary prompt matched by REGEXP in STRING, or nil.
@@ -236,7 +325,8 @@ ending in prompt-like characters cannot reset suppression."
 Treat a line-start primary prompt as a boundary only when ESS reports the
 process idle. A prompt-like suffix in ordinary output is not enough."
   (let* ((process (get-buffer-process (current-buffer)))
-         (primary-ready (and process (not (process-get process 'busy))))
+         (primary-ready (and process (not (process-get process 'busy))
+                             (glassmacs-sessions--running-result process)))
          (primary-prompt
           (and primary-ready
                (boundp 'inferior-ess-primary-prompt)
@@ -280,6 +370,11 @@ process idle. A prompt-like suffix in ordinary output is not enough."
         (setq glassmacs-r--output-suppressed t))))
     result))
 
+(defun glassmacs-r--reset-submission-output (process)
+  (when (buffer-live-p (process-buffer process))
+    (with-current-buffer (process-buffer process)
+      (glassmacs-r--reset-output-state))))
+
 (defun glassmacs-r--reset-output-state ()
   "Reset output filtering state in the current process buffer."
   (setq-local glassmacs-r--output-count 0
@@ -304,7 +399,7 @@ R continues running and ESS continues consuming its process output."
          (process (glassmacs-session-process session))
          (buffer (process-buffer process)))
     (unless (and (glassmacs-sessions--process-live-p process)
-                 (process-get process 'busy))
+                 (glassmacs-sessions--process-busy-p process))
       (user-error "R session %s is not currently running a command"
                   (glassmacs-session-id session)))
     (unless (buffer-live-p buffer)
@@ -469,6 +564,7 @@ deleted or replayed."
           (glassmacs-session-ended-at session) (current-time)
           (glassmacs-session-paused session) t)
     (dolist (e (glassmacs-session-entries session))
+      (glassmacs-sessions--cleanup-job e)
       (pcase (glassmacs-entry-state e)
         ('running
          (setf (glassmacs-entry-state e) 'uncertain
@@ -1038,6 +1134,7 @@ See `glassmacs-sessions-finished-entry-limit'."
                    (and (> excess 0)
                         (memq (glassmacs-entry-state e)
                               glassmacs-queue--finished-states)
+                        (not (glassmacs-entry-job-directory e))
                         (cl-decf excess)
                         t))
                  (glassmacs-session-entries session))))))))
@@ -1099,17 +1196,21 @@ when no live target exists or SOURCE is blank."
   "Update SESSION's queue: detect completion, then dispatch at most one entry."
   (let ((process (glassmacs-session-process session))
         (running (glassmacs-queue-running session)))
-    (when (and running (glassmacs-sessions--process-live-p process))
-      (cond
-       ((not (glassmacs-sessions--process-busy-p process))
-        (glassmacs-sessions--finish running 'completed "R returned to its prompt")
-        (setq running nil))
-       ((glassmacs-sessions--continuation-p process)
+    (when (and running (glassmacs-sessions--process-live-p process)
+               (not (process-get process 'busy)))
+      (when-let* ((result (glassmacs-sessions--submission-result running)))
+        (glassmacs-sessions--cleanup-job running)
         (glassmacs-sessions--finish
-         running 'uncertain "R is at a continuation prompt (incomplete expression?)")
-        (glassmacs-sessions--pause
-         session (format "R is waiting for the rest of an incomplete expression after %s"
-                         (glassmacs-entry-id running))))))
+         running result (pcase result
+                          ('completed "R confirmed successful evaluation")
+                          ('failed "R reported an evaluation error")
+                          (_ "R evaluation was interrupted or uncertain")))
+        (when (or (eq result 'uncertain)
+                  (and (eq result 'failed) glassmacs-r-pause-queue-on-error))
+          (glassmacs-sessions--pause
+           session (format "%s: %s" (glassmacs-entry-id running)
+                           (glassmacs-entry-reason running))))
+        (setq running nil)))
     (cond
      ((not (glassmacs-sessions--process-live-p process))
       (glassmacs-sessions--terminate session))
@@ -1122,9 +1223,16 @@ when no live target exists or SOURCE is blank."
         (setf (glassmacs-entry-state next) 'running
               (glassmacs-entry-started-at next) (current-time))
         (condition-case err
-            (progn (glassmacs-sessions--send process (glassmacs-entry-source next))
+            (progn
+                   ;; A previously interrupted job can be reclaimed only once
+                   ;; R is idle and another submission is safe to dispatch.
+                   (dolist (entry (glassmacs-session-entries session))
+                     (unless (eq entry next)
+                       (glassmacs-sessions--cleanup-job entry)))
+                   (glassmacs-r--reset-submission-output process)
                    (glassmacs-r--echo-submitted-command
                     process (glassmacs-entry-source next))
+                   (glassmacs-sessions--dispatch process next)
                    (glassmacs-sessions--record
                     :dispatched :entry (glassmacs-entry-id next)
                     :session (glassmacs-session-id session)))
@@ -1448,7 +1556,11 @@ the interrupt run (and are echoed) as usual."
     (glassmacs-queue--hold-pending session)
     (glassmacs-sessions--finish running 'uncertain "interrupted by user")
     (if (glassmacs-sessions--process-live-p (glassmacs-session-process session))
-        (interrupt-process (glassmacs-session-process session))
+        (let ((process (glassmacs-session-process session)))
+          ;; A false prompt could already have cleared ESS's flag. Wait for
+          ;; the interrupt's actual prompt before dispatching more work.
+          (process-put process 'busy t)
+          (interrupt-process process))
       (glassmacs-sessions--terminate session))))
 
 (with-eval-after-load 'ess-inf

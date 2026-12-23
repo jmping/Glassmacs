@@ -47,6 +47,9 @@ snapshots are not silently deleted to make room."
   :type 'integer :group 'glassmacs-recovery)
 
 (defvar glassmacs-recovery--timer nil)
+(defvar glassmacs-recovery--save-quit-args nil)
+(defvar glassmacs-recovery--direct-quit-args nil)
+(defvar glassmacs-recovery--discard-ids nil)
 (defvar glassmacs-recovery--last-snapshots (make-hash-table :test 'equal)
   "Cache of (buffer ID . (content hash . snapshot filename)).")
 (defvar glassmacs-recovery--save-reviewed-quit nil
@@ -1052,11 +1055,13 @@ whose edits may be dropped.  Their modified flags are left alone."
                  (throw 'cancel nil))))))
       (cons t discard))))
 
-(defun glassmacs-recovery--kill-emacs-reviewed (settled)
+(defun glassmacs-recovery--kill-emacs-reviewed (settled &optional discarded)
   "Quit after every document in SETTLED was discarded or preserved.
 Clear their modified flags so that Emacs does not ask about them again,
 and restore the flags if the quit is vetoed."
-  (let ((settled (cl-remove-if-not
+  (let ((glassmacs-recovery--discard-ids
+         (delq nil (mapcar #'glassmacs-recovery--known-id discarded)))
+        (settled (cl-remove-if-not
                   (lambda (buffer)
                     (and (buffer-live-p buffer) (buffer-modified-p buffer)))
                   settled)))
@@ -1069,7 +1074,7 @@ and restore the flags if the quit is vetoed."
           (cl-letf (((symbol-function 'save-some-buffers)
                      (lambda (&rest _) nil)))
             (let ((glassmacs-recovery--save-reviewed-quit t))
-              (save-buffers-kill-emacs))))
+              (apply #'save-buffers-kill-emacs glassmacs-recovery--save-quit-args))))
       (dolist (buffer settled)
         (when (buffer-live-p buffer)
           (with-current-buffer buffer (set-buffer-modified-p t)))))))
@@ -1079,7 +1084,7 @@ and restore the flags if the quit is vetoed."
 Discard decisions are staged until quit, and restored if quit is vetoed."
   (when-let* ((review (glassmacs-recovery--review-documents
                        (glassmacs-recovery--unsaved-documents))))
-    (glassmacs-recovery--kill-emacs-reviewed (cdr review))))
+    (glassmacs-recovery--kill-emacs-reviewed (cdr review) (cdr review))))
 
 (defun glassmacs-recovery--quit-preserving ()
   "Preserve every document, then quit without per-document prompts.
@@ -1093,7 +1098,8 @@ files.  If preservation fails, remain in Emacs and display the error."
         (glassmacs-recovery--kill-emacs-reviewed
          (append (cdr review)
                  (cl-remove-if-not #'glassmacs-recovery--eligible-p
-                                   (glassmacs-recovery--unsaved-documents)))))
+                                   (glassmacs-recovery--unsaved-documents)))
+         (cdr review)))
     (error (message "Glassmacs quit canceled: %s" (error-message-string err))
            nil)))
 
@@ -1215,12 +1221,22 @@ ORIGINAL and ARGS are used only for the guarded, already-reviewed quit."
       ;; that call via the GUI quit coordinator discarded its status and made
       ;; failing CI runs appear green.  Batch Emacs has no native quit dialog.
       (apply original args)
-    (glassmacs-recovery-quit)))
+    (let ((glassmacs-recovery--save-quit-args args))
+      (glassmacs-recovery-quit))))
+
+(defun glassmacs-recovery--direct-quit-advice (original &rest args)
+  "Preserve direct kill-emacs arguments (including restart) through review."
+  (cond
+   (noninteractive (apply original args))
+   (glassmacs-recovery--save-reviewed-quit
+    (apply original (or glassmacs-recovery--direct-quit-args args)))
+   (t (let ((glassmacs-recovery--direct-quit-args args))
+        (glassmacs-recovery-quit)))))
 
 (advice-add 'save-buffers-kill-emacs :around
             #'glassmacs-recovery--reviewed-quit-advice)
 (advice-add 'kill-emacs :around
-            #'glassmacs-recovery--reviewed-quit-advice)
+            #'glassmacs-recovery--direct-quit-advice)
 (add-hook 'kill-emacs-query-functions #'glassmacs-recovery--quit-safety-check)
 
 (defun glassmacs-recovery--tab-window-record (frame)
@@ -1250,21 +1266,66 @@ buffers are not serialized or restarted."
                                           :point (window-point window)
                                           :start (window-start window)))))))
 
+(defun glassmacs-recovery--stored-tab-record (state)
+  "Read document views directly from an inactive tab's window STATE.
+Return (t . RECORD) if the state contains recognizable leaves, including
+tabs containing only special buffers. Return nil for unknown layouts."
+  (let (views selected seen)
+    (cl-labels ((position (value)
+                  (cond ((integerp value) value)
+                        ((markerp value) (marker-position value))
+                        (t 1)))
+                (visit (node)
+                  (when (and (consp node) (proper-list-p node))
+                    (let ((record (assq 'buffer (cl-remove-if-not #'consp node))))
+                      (if (and (memq 'leaf node) record)
+                          (progn
+                            (setq seen t)
+                            (let ((buffer (and (or (stringp (cadr record))
+                                                   (bufferp (cadr record)))
+                                               (get-buffer (cadr record)))))
+                              (when (and (buffer-live-p buffer)
+                                         (glassmacs-recovery--eligible-p buffer))
+                                (let ((id (with-current-buffer buffer
+                                            (glassmacs-recovery--id)))
+                                      (params (cddr record)))
+                                  (when (alist-get 'selected params)
+                                    (setq selected id))
+                                  (push (list :id id
+                                              :point (position (alist-get 'point params))
+                                              :start (position (alist-get 'start params)))
+                                        views)))))
+                        (mapc #'visit node))))))
+      (visit state))
+    (when seen
+      (setq views (nreverse views))
+      (cons t (when views
+                (list :buffers (delete-dups (mapcar (lambda (v) (plist-get v :id)) views))
+                      :selected selected :views views))))))
+
 (defun glassmacs-recovery--frame-tab-records (frame)
-  "Collect every recoverable tab in FRAME without changing final selection."
+  "Collect recoverable tabs without selecting inactive tabs when possible."
   (with-selected-frame frame
-    (if (not (and (bound-and-true-p tab-bar-mode)
-                  (> (length (funcall tab-bar-tabs-function frame)) 1)))
-        (list (glassmacs-recovery--tab-window-record frame))
-      (let ((original (1+ (tab-bar--current-tab-index)))
-            (count (length (funcall tab-bar-tabs-function frame)))
-            records)
-        (unwind-protect
-            (dotimes (index count)
-              (tab-bar-select-tab (1+ index))
-              (push (glassmacs-recovery--tab-window-record frame) records))
-          (tab-bar-select-tab original))
-        (nreverse records)))))
+    (let ((tabs (and (bound-and-true-p tab-bar-mode)
+                     (funcall tab-bar-tabs-function frame))))
+      (if (<= (length tabs) 1)
+          (list (glassmacs-recovery--tab-window-record frame))
+        (let ((original (1+ (tab-bar--current-tab-index)))
+              (index 0) records)
+          (dolist (tab tabs)
+            (cl-incf index)
+            (if (= index original)
+                (push (glassmacs-recovery--tab-window-record frame) records)
+              (let ((stored (glassmacs-recovery--stored-tab-record (alist-get 'ws (cdr tab)))))
+                (push (if stored (cdr stored)
+                        ;; Older or third-party tab implementations may lack
+                        ;; window state. Fall back to the existing lossless path.
+                        (unwind-protect
+                            (progn (tab-bar-select-tab index)
+                                   (glassmacs-recovery--tab-window-record frame))
+                          (tab-bar-select-tab original)))
+                      records))))
+          (nreverse records))))))
 
 (defun glassmacs-recovery--open-window-records ()
   "Record recoverable document tabs in visible frames without process data.
@@ -1342,7 +1403,19 @@ without a review; the next startup then offers them."
   (when (and glassmacs-recovery--session-index
              (not (glassmacs-recovery--unsaved-documents)))
     (with-demoted-errors "Glassmacs could not remove its crash index: %S"
-      (glassmacs-recovery--delete-index glassmacs-recovery--session-index))))
+      (glassmacs-recovery--delete-index glassmacs-recovery--session-index)))
+  ;; Run only after exit was accepted. Never remove a copy still referenced
+  ;; by a preserved or other crash index, even for an explicitly discarded ID.
+  (when (and glassmacs-recovery--discard-ids
+             (file-directory-p glassmacs-recovery-directory))
+    (with-demoted-errors "Glassmacs could not remove discarded snapshots: %S"
+      (glassmacs-recovery--with-writer
+       (lambda ()
+         (dolist (path (glassmacs-recovery--reclaimable-files))
+           (when (cl-some (lambda (id)
+                            (string-prefix-p (concat id "-") (file-name-nondirectory path)))
+                          glassmacs-recovery--discard-ids)
+             (delete-file path))))))))
 
 (add-hook 'kill-emacs-hook #'glassmacs-recovery--end-session)
 

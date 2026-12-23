@@ -412,5 +412,29 @@ A remote file is asked about by name, and its text is never copied."
         (should-error (glassmacs-shiny--save-app-sources dir) :type 'user-error)
         (should (buffer-modified-p doc))))))
 
+(ert-deftest glassmacs-recovery-stored-tab-record-reads-views ()
+  (glassmacs-loss-test--with
+    (let* ((doc (glassmacs-loss-test--document "hidden.R" "abc"))
+           (id (with-current-buffer doc (glassmacs-recovery--id)))
+           (state (list nil 'leaf
+                        (list 'buffer (buffer-name doc) '(selected . t)
+                              '(point . 3) '(start . 1)))))
+      (should (equal (glassmacs-recovery--stored-tab-record state)
+                     (cons t (list :buffers (list id) :selected id
+                                   :views (list (list :id id :point 3 :start 1)))))))))
+
+(ert-deftest glassmacs-recovery-discard-cleans-only-unreferenced-snapshots ()
+  (glassmacs-loss-test--with
+    (let* ((doc (glassmacs-loss-test--document "discard.R" "old"))
+           (id (with-current-buffer doc (glassmacs-recovery--id))))
+      (glassmacs-recovery-preserve)
+      (with-current-buffer doc (insert "new"))
+      (should (glassmacs-recovery--periodic-snapshot))
+      (with-current-buffer doc (set-buffer-modified-p nil))
+      (let ((glassmacs-recovery--discard-ids (list id)))
+        (glassmacs-recovery--end-session))
+      (should (= (length (directory-files glassmacs-recovery-directory nil "\\.text\\'")) 1))
+      (should (glassmacs-recovery--read-index "buffers.eldata")))))
+
 (provide 'test-glassmacs-recovery-loss)
 ;;; test-glassmacs-recovery-loss.el ends here

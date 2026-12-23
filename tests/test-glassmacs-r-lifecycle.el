@@ -98,23 +98,25 @@ Bind `asked' to the list of dialog messages, oldest first."
 
 ;;; Pause reasons, continuation prompts and resume
 
-(ert-deftest glassmacs-queue-continuation-pause-explains-and-blocks-dispatch ()
+(ert-deftest glassmacs-queue-error-pause-explains-and-blocks-dispatch ()
   (gs-test--with-env
-   (let* ((p (gs-test--proc "R")) (s (glassmacs-sessions-register p))
+   (let* ((glassmacs-r-pause-queue-on-error t)
+          (p (gs-test--proc "R")) (s (glassmacs-sessions-register p))
           (first (glassmacs-queue-submit "f(" s))
           (second (glassmacs-queue-submit "g()" s))
           reported)
-     ;; R answered with its continuation prompt.
-     (process-put p 'sec-prompt t)
-     (glassmacs-sessions--pump s)
-     (should (eq (glassmacs-entry-state first) 'uncertain))
+     (process-put p 'busy nil)
+     (cl-letf (((symbol-function 'glassmacs-sessions--submission-result)
+                (lambda (_) 'failed)))
+       (glassmacs-sessions--pump s))
+     (should (eq (glassmacs-entry-state first) 'failed))
      (should (glassmacs-session-paused s))
-     (should (string-match-p "incomplete expression after cmd-1"
+     (should (string-match-p "evaluation error"
                              (glassmacs-session-pause-reason s)))
      (cl-letf (((symbol-function 'message)
                 (lambda (fmt &rest args) (setq reported (apply #'format fmt args)))))
        (glassmacs-queue-submit "h()" s))
-     (should (string-match-p "paused (R is waiting" reported))
+     (should (string-match-p "paused (cmd-1" reported))
      (should (string-match-p "R > Resume Queue, or the Queue button" reported))
      (should (eq (glassmacs-entry-state second) 'pending))
      (should (= 1 (length gs-test--sent))))))
@@ -249,7 +251,7 @@ Bind `asked' to the list of dialog messages, oldest first."
        (kill-buffer buffer)))))
 
 (ert-deftest glassmacs-r-continuation-resume-integration-real-ess ()
-  "Real R: an incomplete expression pauses; resuming discards only it."
+  "Real R: an incomplete queued file fails atomically; Resume runs later work."
   (skip-unless (gs-test--ess-and-r-p))
   (require 'ess-site)
   (let ((glassmacs-sessions--list nil) (glassmacs-sessions--history nil)
@@ -269,8 +271,8 @@ Bind `asked' to the list of dialog messages, oldest first."
               (accept-process-output process 0.05)
               (glassmacs-sessions--tick))
             (should (glassmacs-session-paused session))
-            (should (eq (glassmacs-entry-state broken) 'uncertain))
-            (should (string-match-p "incomplete expression"
+            (should (eq (glassmacs-entry-state broken) 'failed))
+            (should (string-match-p "evaluation error"
                                     (glassmacs-session-pause-reason session)))
             (should (eq (glassmacs-entry-state next) 'pending))
             (cl-letf (((symbol-function 'glassmacs-dialog-choose)
