@@ -163,6 +163,7 @@ Trim the history to `glassmacs-sessions-history-limit' events."
   "Return non-nil when ESS or a tracked submission is busy."
   (and process
        (or (process-get process 'busy)
+           (process-get process 'glassmacs-interrupted-job)
            (when-let* ((session (glassmacs-sessions-find process)))
              (glassmacs-queue-running session)))))
 
@@ -305,7 +306,8 @@ A missing or malformed receipt never implies success."
 (defun glassmacs-sessions--running-result (process)
   "Whether output from PROCESS may end the current submitted command."
   (let* ((session (glassmacs-sessions-find process))
-         (entry (and session (glassmacs-queue-running session))))
+         (entry (or (and session (glassmacs-queue-running session))
+                    (process-get process 'glassmacs-interrupted-job))))
     (or (null entry) (glassmacs-sessions--submission-result entry))))
 
 (defun glassmacs-r--output-prompt-suffix (regexp string)
@@ -560,6 +562,8 @@ deleted or replayed."
       (when (buffer-live-p buffer)
         (with-current-buffer buffer
           (glassmacs-r--reset-output-state))))
+    (when-let* ((process (glassmacs-session-process session)))
+      (process-put process 'glassmacs-interrupted-job nil))
     (setf (glassmacs-session-state session) 'terminated
           (glassmacs-session-ended-at session) (current-time)
           (glassmacs-session-paused session) t)
@@ -1196,6 +1200,13 @@ when no live target exists or SOURCE is blank."
   "Update SESSION's queue: detect completion, then dispatch at most one entry."
   (let ((process (glassmacs-session-process session))
         (running (glassmacs-queue-running session)))
+    ;; A signal can arrive while R is still draining input. Do not dispatch
+    ;; merely because ESS saw prompt-shaped output from an interrupted job.
+    (when-let* ((interrupted (process-get process 'glassmacs-interrupted-job)))
+      (when (and (not (process-get process 'busy))
+                 (glassmacs-sessions--submission-result interrupted))
+        (glassmacs-sessions--cleanup-job interrupted)
+        (process-put process 'glassmacs-interrupted-job nil)))
     (when (and running (glassmacs-sessions--process-live-p process)
                (not (process-get process 'busy)))
       (when-let* ((result (glassmacs-sessions--submission-result running)))
@@ -1331,6 +1342,11 @@ first instead of appending queued commands to it."
   (unless (eq (glassmacs-session-state session) 'ready)
     (user-error "R session %s has terminated; its commands are not replayed"
                 (glassmacs-session-id session)))
+  (when-let* ((process (glassmacs-session-process session))
+              (interrupted (process-get process 'glassmacs-interrupted-job)))
+    (unless (glassmacs-sessions--submission-result interrupted)
+      (user-error (concat "R has not confirmed the end of the interrupted submission. "
+                          "Wait for the result or terminate and restart this R session"))))
   (if (not (glassmacs-queue--clear-continuation session))
       (progn (message "The queue for %s stays paused" (glassmacs-session-id session))
              nil)
@@ -1554,6 +1570,9 @@ the interrupt run (and are echoed) as usual."
                                   (glassmacs-entry-id running))))
       (user-error "Interrupt cancelled"))
     (glassmacs-queue--hold-pending session)
+    (when (glassmacs-entry-job-directory running)
+      (process-put (glassmacs-session-process session)
+                   'glassmacs-interrupted-job running))
     (glassmacs-sessions--finish running 'uncertain "interrupted by user")
     (if (glassmacs-sessions--process-live-p (glassmacs-session-process session))
         (let ((process (glassmacs-session-process session)))
