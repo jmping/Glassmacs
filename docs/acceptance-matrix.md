@@ -328,7 +328,7 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 
 - Evidence: `glassmacs:issue-34-scenario-6`
 - Layers: A (batch), C (GUI on local Mac), D (manual)
-- Tests: `ert:glassmacs-recovery-direct-kill-guard-blocks-unsaved-documents`, `ert:glassmacs-macos-explicit-quit-is-not-intercepted`, `gui:quit-with-unsaved-document-asks`
+- Tests: `ert:glassmacs-recovery-direct-kill-guard-blocks-unsaved-documents`, `ert:glassmacs-quit-asks-about-scratch-and-remote-documents`, `ert:glassmacs-preserving-quit-asks-only-about-what-it-cannot-keep`, `ert:glassmacs-macos-explicit-quit-is-not-intercepted`, `gui:quit-with-unsaved-document-asks`
 - Manual: see [checklist](macos-acceptance-checklist.md#close-002)
 
 ## RESTORE-001
@@ -346,7 +346,7 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 
 - Evidence: `glassmacs:issue-34-scenario-2`
 - Layers: A (batch), C (GUI on local Mac)
-- Tests: `ert:glassmacs-recovery-crash-restore-does-not-replace-quit-index`, `ert:glassmacs-workspace-and-recovery-share-a-clean-file-buffer`, `gui:crash-restore-recovery-and-finder-open`
+- Tests: `ert:glassmacs-recovery-crash-restore-does-not-replace-quit-index`, `ert:glassmacs-recovery-snapshots-the-whole-narrowed-document`, `ert:glassmacs-recovery-new-session-keeps-a-crashed-sessions-list`, `ert:glassmacs-recovery-clean-exit-removes-only-its-own-index`, `ert:glassmacs-workspace-and-recovery-share-a-clean-file-buffer`, `gui:crash-restore-recovery-and-finder-open`
 
 ## TEXT-001
 
