@@ -72,25 +72,27 @@ glassmacs_review <- function(lines) {
   }
   schemas <- list()
   out <- character()
-  emit <- function(i, cols, scope) {
+  emit <- function(i, cols, scope, dataset=NULL) {
     j <- leaf(i)
     name <- sym(i)
-    if (is.null(name) || is.null(cols) || length(j)!=1L ||
+    if (is.null(name) || (is.null(cols) && is.null(dataset)) || length(j)!=1L ||
         pd$line1[j]!=pd$line2[j]) return(invisible(NULL))
     out <<- c(out,paste(pd$line1[j],pd$col1[j],pd$col2[j],
-                         name,scope,paste(cols,collapse=","),sep="\t"))
+                         name,scope,if(length(cols)) paste(cols,collapse=",") else "-",
+                         if(is.null(dataset)) "-" else dataset,sep="\t"))
   }
-  walk <- function(i, cols=NULL, depth=0L) {
+  walk <- function(i, cols=NULL, depth=0L, dataset=NULL) {
     if (depth>50L) return(invisible(NULL))
     if (!is.null(sym(i))) {
-      if (!is.null(cols)) emit(i,cols,"column-first")
+      if (!is.null(cols) || !is.null(dataset))
+        emit(i,cols,"column-first",dataset)
       return(invisible(NULL))
     }
     k <- kids(i)
     if (length(k)==3L && pd$text[k[2L]]=="$") {
       dataset <- sym(k[1L])
-      if (!is.null(dataset) && !is.null(schemas[[dataset]]))
-        emit(k[3L],schemas[[dataset]],"column-only")
+      if (!is.null(dataset))
+        emit(k[3L],schemas[[dataset]],"column-only",dataset)
       return(invisible(NULL))
     }
     info <- call_info(i)
@@ -100,21 +102,47 @@ glassmacs_review <- function(lines) {
       # Support exactly two positional arguments. No mutation or assignment
       # inside the mask is inferred, and unknown evaluation forms abstain.
       if (length(a)==3L && pd$text[a[2L]]==",") {
-        dataset <- sym(a[1L])
-        if (!is.null(dataset) && !is.null(schemas[[dataset]]))
-          walk(a[3L],schemas[[dataset]],depth+1L)
+        target <- sym(a[1L])
+        if (!is.null(target))
+          walk(a[3L],schemas[[target]],depth+1L,target)
+      }
+      return(invisible(NULL))
+    }
+    # A namespaced, known data-mask call with two positional arguments.
+    # Bare names are excluded because the caller might be masked.
+    if (!is.null(info) && info$name %in%
+        c("dplyr::filter","dplyr::group_by","dplyr::arrange") &&
+        length(info$args)==3L && pd$text[info$args[2L]]==",") {
+      target <- sym(info$args[1L])
+      if (!is.null(target))
+        walk(info$args[3L],schemas[[target]],depth+1L,target)
+      return(invisible(NULL))
+    }
+    # A formula is a data mask only when a known namespaced model
+    # function supplies a literal, directly named data argument.
+    if (!is.null(info) && info$name %in%
+        c("stats::lm","stats::glm") &&
+        length(info$args)==5L && pd$text[info$args[2L]]=="," &&
+        pd$text[info$args[3L]]=="data" &&
+        pd$text[info$args[4L]]=="=") {
+      target <- sym(info$args[5L])
+      if (!is.null(target)) {
+        formula <- kids(info$args[1L])
+        if (length(formula)==3L && pd$text[formula[2L]]=="~")
+          walk(info$args[1L],schemas[[target]],depth+1L,target)
       }
       return(invisible(NULL))
     }
     # Known ordinary arithmetic/comparison syntax only. No arbitrary calls,
     # formulas, quotation, indexing, assignments or nested data masks.
     if (length(k)==3L && pd$text[k[2L]] %in%
-        c("+","-","*","/","^","<",">","<=",">=","==","!=","&","|")) {
-      walk(k[1L],cols,depth+1L); walk(k[3L],cols,depth+1L)
+        c("+","-","*","/","^","<",">","<=",">=","==","!=","&","|","~")) {
+      walk(k[1L],cols,depth+1L,dataset)
+      walk(k[3L],cols,depth+1L,dataset)
     } else if (!is.null(info) && info$name %in%
                c("base::mean","base::sum","base::length","base::is.na") &&
                length(info$args)==1L) {
-      walk(info$args[1L],cols,depth+1L)
+      walk(info$args[1L],cols,depth+1L,dataset)
     }
     invisible(NULL)
   }
