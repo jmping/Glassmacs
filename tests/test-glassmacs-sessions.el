@@ -1371,6 +1371,8 @@
 
 (ert-deftest glassmacs-r-staging-keeps-terminal-command-short ()
   (let* ((process (make-process :name "stage-test" :command '("cat")
+                                ;; A buffer, as every R console has one.
+                                :buffer (generate-new-buffer " *stage-test*")
                                 :connection-type 'pipe :noquery t))
          (source (concat "x <- \"" (make-string 40000 ?a) "\"\n"))
          (entry (glassmacs-entry--make :source source))
@@ -1378,7 +1380,7 @@
     (unwind-protect
         (cl-letf (((symbol-function 'glassmacs-sessions--send)
                    (lambda (_ command) (setq sent command))))
-          (glassmacs-sessions--dispatch process entry)
+          (glassmacs-sessions--dispatch-staged process entry)
           (should (< (string-bytes sent) 1000))
           (let ((dir (glassmacs-entry-job-directory entry)))
             (with-temp-buffer
@@ -1387,8 +1389,55 @@
             (should-not (glassmacs-sessions--submission-result entry))
             (glassmacs-sessions--job-write (expand-file-name "result" dir) "failed\n")
             (should (eq (glassmacs-sessions--submission-result entry) 'failed))))
-      (delete-process process)
+      (let ((buffer (process-buffer process)))
+        (delete-process process)
+        (kill-buffer buffer))
       (glassmacs-sessions--cleanup-job entry))))
+
+(ert-deftest glassmacs-r-only-local-r-gets-staged-files ()
+  "A file staged on this computer must never be the only copy R is given.
+R over SSH, in a remote directory, or started from a shell gets the code."
+  (let ((buffer (generate-new-buffer " *local-r-test*"))
+        (command '("/usr/local/bin/R" "--no-save"))
+        (remote nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'process-buffer) (lambda (_) buffer))
+                  ((symbol-function 'process-command) (lambda (_) command))
+                  ((symbol-function 'process-get) (lambda (&rest _) remote)))
+          (with-current-buffer buffer (setq default-directory "/tmp/"))
+          (dolist (program '("R" "/usr/local/bin/R" "R-4.5.2" "Rterm.exe"))
+            (setq command (list program))
+            (should (glassmacs-sessions--local-r-p 'process)))
+          (dolist (program '("ssh" "mosh" "/bin/zsh" "Rscript-in-docker" "radian"))
+            (setq command (list program))
+            (should-not (glassmacs-sessions--local-r-p 'process)))
+          (setq command '("R") remote t)
+          (should-not (glassmacs-sessions--local-r-p 'process))
+          (setq remote nil)
+          (with-current-buffer buffer (setq default-directory "/ssh:host:/home/me/"))
+          (should-not (glassmacs-sessions--local-r-p 'process)))
+      (kill-buffer buffer))))
+
+(ert-deftest glassmacs-queue-typed-submission-follows-the-prompt ()
+  "Without a result file, R's prompt decides, as for a remote session."
+  (gs-test--with-env
+   (let* ((p (gs-test--proc "R")) (s (glassmacs-sessions-register p))
+          (typed (glassmacs-queue-submit "f()" s))
+          (broken (glassmacs-queue-submit "g(" s)))
+     (cl-letf (((symbol-function 'glassmacs-sessions--submission-result)
+                (lambda (_) nil)))
+       (setf (glassmacs-entry-typed typed) t)
+       (process-put p 'busy nil)
+       (glassmacs-sessions--pump s)
+       (should (eq (glassmacs-entry-state typed) 'completed))
+       (should (eq (glassmacs-entry-state broken) 'running))
+       (setf (glassmacs-entry-typed broken) t)
+       (process-put p 'busy nil)
+       (process-put p 'sec-prompt t)
+       (glassmacs-sessions--pump s)
+       (should (eq (glassmacs-entry-state broken) 'uncertain))
+       (should (string-match-p "incomplete expression"
+                               (glassmacs-session-pause-reason s)))))))
 
 (ert-deftest glassmacs-r-atomic-submission-integration-real-ess ()
   (skip-unless (gs-test--ess-and-r-p))
@@ -1461,12 +1510,88 @@
            (let ((fresh (glassmacs-queue-submit "fresh()" session)))
              (should (eq (glassmacs-entry-state fresh) 'pending))
              (should (= 1 (length gs-test--sent)))
+             ;; R is idle but never confirmed: only the user can go on.
+             (cl-letf (((symbol-function 'glassmacs-dialog-choose)
+                        (lambda (&rest _) 'cancel)))
+               (should-not (glassmacs-queue-resume session)))
+             (should (eq (glassmacs-entry-state fresh) 'pending))
+             ;; While R is still stopping there is nothing to ask.
+             (process-put process 'busy t)
              (should-error (glassmacs-queue-resume session) :type 'user-error)
+             (process-put process 'busy nil)
              (setq receipt 'uncertain)
              (glassmacs-sessions--pump session)
              (should (eq (glassmacs-entry-state fresh) 'running))
              (should-not (file-exists-p dir))))
        (when (file-directory-p dir) (delete-directory dir t))))))
+
+(ert-deftest glassmacs-r-staged-code-behaves-like-typed-code-real-ess ()
+  "Errors, `.Last.value', UTF-8, long input and leaving the browser."
+  (skip-unless (gs-test--ess-and-r-p))
+  (require 'ess-site)
+  (let ((glassmacs-sessions--list nil)
+        (glassmacs-sessions--history nil)
+        (default-directory temporary-file-directory)
+        (ess-ask-for-ess-directory nil) (ess-history-file nil)
+        (glassmacs-r-pause-queue-on-error nil)
+        (inhibit-message t)
+        (out (make-temp-file "glassmacs-r-typed-"))
+        buffer)
+    (unwind-protect
+        (progn
+          (save-window-excursion (setq buffer (R)))
+          (let* ((process (get-buffer-process buffer))
+                 (session (glassmacs-sessions-register process))
+                 (wait (lambda (done)
+                         (let ((deadline (+ (float-time) 10)))
+                           (while (and (not (funcall done))
+                                       (< (float-time) deadline))
+                             (accept-process-output process 0.05)
+                             (glassmacs-sessions--tick))
+                           (funcall done))))
+                 (run (lambda (source)
+                        (let ((entry (glassmacs-queue-submit source session)))
+                          (should (funcall wait
+                                           (lambda ()
+                                             (memq (glassmacs-entry-state entry)
+                                                   '(completed failed uncertain)))))
+                          (glassmacs-entry-state entry)))))
+            (should (glassmacs-sessions--local-r-p process))
+            (should (eq (funcall run "options(error = quote(handled <- TRUE))\n40 + 2")
+                        'completed))
+            (should (eq (funcall run "last <- .Last.value") 'completed))
+            (should (eq (funcall run "inner <- function() stop('boom')\ninner()\nlast <- 0")
+                        'failed))
+            (should (eq (funcall run "calls <- length(traceback())") 'completed))
+            (should (eq (funcall run (format "long <- nchar('%s')" (make-string 6000 ?a)))
+                        'completed))
+            ;; Quitting the browser ends the submission; it must not leave
+            ;; the queue waiting for a result that never comes.
+            (let ((entry (glassmacs-queue-submit (concat "(function() { browser(); one <- 1; "
+                                                         "two <- 2 })()\nlast <- 1")
+                                                 session)))
+              (should (funcall wait (lambda ()
+                                      (with-current-buffer buffer
+                                        (save-excursion
+                                          (goto-char (point-max))
+                                          (search-backward "Browse[" nil t))))))
+              (process-send-string process "Q\n")
+              (should (funcall wait (lambda ()
+                                      (eq (glassmacs-entry-state entry) 'failed)))))
+            (should (eq (funcall run (format "writeLines(paste(last, handled, calls > 0, long, utf8ToInt('é')), %s)"
+                                             (json-encode-string out)))
+                        'completed))
+            (with-current-buffer buffer
+              (should (save-excursion (goto-char (point-min))
+                                      (search-forward "Error in inner()" nil t)))))
+          (should (equal (with-temp-buffer (insert-file-contents out)
+                                           (string-trim (buffer-string)))
+                         "42 TRUE TRUE 6000 233")))
+      (glassmacs-sessions--cancel-timer)
+      (when (buffer-live-p buffer)
+        (when-let* ((process (get-buffer-process buffer))) (delete-process process))
+        (let ((kill-buffer-query-functions nil)) (kill-buffer buffer)))
+      (delete-file out))))
 
 (provide 'test-glassmacs-sessions)
 ;;; test-glassmacs-sessions.el ends here

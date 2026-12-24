@@ -84,6 +84,12 @@ Quitting only sets `glassmacs-loss-test--quit'; any other question fails."
                            when (plist-get record :modified)
                            collect (plist-get record :name))))
 
+(defun glassmacs-loss-test--recovered ()
+  "Return how many documents were recovered with unsaved edits."
+  (cl-count-if (lambda (buffer)
+                 (string-suffix-p " (Recovered)" (buffer-name buffer)))
+               (buffer-list)))
+
 ;;; C1: quitting
 
 (ert-deftest glassmacs-quit-asks-about-scratch-and-remote-documents ()
@@ -207,7 +213,8 @@ A remote file is asked about by name, and its text is never copied."
       (glassmacs-loss-test--end-session before)
       (should (equal (sort (glassmacs-loss-test--crash-names) #'string<)
                      '("lost" "newer")))
-      (should (= 2 (glassmacs-recovery-restore-crash)))
+      (glassmacs-recovery-restore-crash)
+      (should (= 2 (glassmacs-loss-test--recovered)))
       (with-current-buffer "lost (Recovered)"
         (should (equal (buffer-string) "unsaved work")))
       ;; Restored lists are retired, because this session now covers them.
@@ -237,7 +244,8 @@ A remote file is asked about by name, and its text is never copied."
       (glassmacs-loss-test--end-session before)
       (cl-letf (((symbol-function 'glassmacs-recovery--periodic-snapshot)
                  #'ignore))
-        (should (= 1 (glassmacs-recovery-restore-crash))))
+        (glassmacs-recovery-restore-crash)
+        (should (= 1 (glassmacs-loss-test--recovered))))
       (should (equal (glassmacs-loss-test--crash-names) '("lost"))))))
 
 (ert-deftest glassmacs-recovery-never-offers-a-running-sessions-index ()
@@ -435,6 +443,67 @@ A remote file is asked about by name, and its text is never copied."
         (glassmacs-recovery--end-session))
       (should (= (length (directory-files glassmacs-recovery-directory nil "\\.text\\'")) 1))
       (should (glassmacs-recovery--read-index "buffers.eldata")))))
+
+(ert-deftest glassmacs-recovery-write-lock-is-released-and-exclusive ()
+  "A write leaves no lock, waits for no dead session, and never races one."
+  (glassmacs-loss-test--with
+    (glassmacs-loss-test--document "notes" "edit")
+    (glassmacs-recovery--ensure-directory)
+    (let ((lock (make-lock-file-name (glassmacs-recovery--transaction-path)))
+          (warnings 0))
+      (should (glassmacs-recovery--periodic-snapshot))
+      (should-not (file-symlink-p lock))
+      (should-error (glassmacs-recovery--with-writer (lambda () (error "Full disk"))))
+      (should-not (file-symlink-p lock))
+      ;; Another computer name: Emacs cannot check whether that session lives.
+      (make-symbolic-link "me@other-host.1:1" lock)
+      (cl-letf (((symbol-function 'display-warning)
+                 (lambda (&rest _) (cl-incf warnings))))
+        (should-not (glassmacs-recovery--periodic-snapshot)))
+      (should (= warnings 1))
+      (should (file-symlink-p lock))
+      (let ((glassmacs-recovery--stale-lock-seconds -1))
+        (should (glassmacs-recovery--periodic-snapshot)))
+      (should-not (file-symlink-p lock)))))
+
+(ert-deftest glassmacs-recovery-startup-sets-an-unsettled-marker-aside ()
+  "A marker that cannot be settled must not stop recovery for good."
+  (glassmacs-loss-test--with
+    (glassmacs-loss-test--document "notes" "edit")
+    (glassmacs-recovery--ensure-directory)
+    (let ((marker (glassmacs-recovery--transaction-path))
+          (process (start-process "glassmacs-marker-owner" nil "sleep" "60")))
+      (set-process-query-on-exit-flag process nil)
+      (unwind-protect
+          (cl-letf (((symbol-function 'display-warning) #'ignore))
+            ;; A running session may still finish its own write.
+            (glassmacs-recovery--write-private
+             marker (prin1-to-string
+                     (list :version 1 :index "buffers.eldata" :old nil
+                           :new '(:version 1 :buffers nil)
+                           :buffers nil
+                           :owner (list :pid (process-id process)))))
+            (let ((noninteractive nil)) (glassmacs-recovery--startup))
+            (should (file-exists-p marker))
+            (glassmacs-recovery--write-private marker "damaged")
+            (should-not (glassmacs-recovery--periodic-snapshot))
+            (let ((noninteractive nil)) (glassmacs-recovery--startup))
+            (should-not (file-exists-p marker))
+            (should (directory-files glassmacs-recovery-directory nil
+                                     "\\`unsettled-"))
+            (should (glassmacs-recovery--periodic-snapshot)))
+        (delete-process process)))))
+
+(ert-deftest glassmacs-recovery-warns-once-about-an-oversized-document ()
+  (glassmacs-loss-test--with
+    (glassmacs-loss-test--document "large.csv" "123456789")
+    (let ((glassmacs-recovery-max-buffer-bytes 8)
+          (glassmacs-recovery--reported-failures nil)
+          (warnings 0))
+      (cl-letf (((symbol-function 'display-warning)
+                 (lambda (&rest _) (cl-incf warnings))))
+        (dotimes (_ 3) (glassmacs-recovery--periodic-snapshot))
+        (should (= warnings 1))))))
 
 (provide 'test-glassmacs-recovery-loss)
 ;;; test-glassmacs-recovery-loss.el ends here

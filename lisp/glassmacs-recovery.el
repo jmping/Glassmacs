@@ -50,6 +50,8 @@ snapshots are not silently deleted to make room."
 (defvar glassmacs-recovery--save-quit-args nil)
 (defvar glassmacs-recovery--direct-quit-args nil)
 (defvar glassmacs-recovery--discard-ids nil)
+(defvar glassmacs-recovery--reported-failures nil
+  "Text of the last warning about documents that were not backed up.")
 (defvar glassmacs-recovery--last-snapshots (make-hash-table :test 'equal)
   "Cache of (buffer ID . (content hash . snapshot filename)).")
 (defvar glassmacs-recovery--save-reviewed-quit nil
@@ -311,25 +313,61 @@ Never write an index based on marker data.  Leave ambiguous cases for review."
         (error "Cannot reconcile recovery transaction. Inspect transaction.eldata"))
       (delete-file (glassmacs-recovery--transaction-path)))))
 
+(defun glassmacs-recovery--set-marker-aside ()
+  "Rename an unsettled marker that no running session owns; return non-nil.
+Left in place, it would stop every later snapshot.  The indexes are intact,
+because each is replaced atomically, and the renamed record stays readable."
+  (let ((marker (glassmacs-recovery--transaction-path)))
+    (when (and (glassmacs-recovery--transaction-pending-p)
+               (not (file-locked-p marker))
+               (condition-case nil
+                   (not (glassmacs-recovery--owner-running-p
+                         (plist-get (glassmacs-recovery--read-index
+                                     "transaction.eldata")
+                                    :owner)))
+                 (error t)))
+      (rename-file marker
+                   (expand-file-name
+                    (format-time-string "unsettled-%Y%m%dT%H%M%S.eldata" nil t)
+                    glassmacs-recovery-directory)
+                   t)
+      t)))
+
+(defconst glassmacs-recovery--stale-lock-seconds 60
+  "Age after which a recovery write lock is considered abandoned.
+A write takes a fraction of a second.")
+
+(defun glassmacs-recovery--break-stale-lock (path)
+  "Delete the lock on PATH if the session that took it is long gone.
+Emacs cannot tell this by itself when the computer's name has changed, as
+it does on a Mac between networks, or when the process ID was reused."
+  (let* ((lock (make-lock-file-name path))
+         (attributes (and lock (file-attributes lock))))
+    (when (and attributes
+               (> (float-time (time-since
+                               (file-attribute-modification-time attributes)))
+                  glassmacs-recovery--stale-lock-seconds))
+      (delete-file lock))))
+
 (defun glassmacs-recovery--with-writer (function)
-  "Serialize marker repair and publication across local Emacs processes."
+  "Call FUNCTION while no other local Emacs process writes recovery data.
+Settle an interrupted transaction first."
   (let ((path (glassmacs-recovery--transaction-path))
         (create-lockfiles t))
     (when (file-locked-p path)
-      (error "Another recovery write is active"))
-    ;; Lock independently of the visited document's modification state.
-    (with-temp-buffer
-      (insert "writer")
-      (cl-letf (((symbol-function 'ask-user-about-lock)
-                 (lambda (&rest _) (error "Another recovery write is active"))))
-        (lock-buffer path))
-      (unwind-protect
-          (progn
-            (unless (eq t (file-locked-p path))
-              (error "Could not lock recovery directory"))
-            (glassmacs-recovery--resolve-marker)
-            (funcall function))
-        (unlock-buffer path)))))
+      (glassmacs-recovery--break-stale-lock path)
+      (when (file-locked-p path)
+        (error "Another recovery write is active")))
+    (cl-letf (((symbol-function 'ask-user-about-lock)
+               (lambda (&rest _) (error "Another recovery write is active"))))
+      (lock-file path))
+    (unwind-protect
+        (progn
+          (unless (eq t (file-locked-p path))
+            (error "Could not lock recovery directory"))
+          (glassmacs-recovery--resolve-marker)
+          (funcall function))
+      (unlock-file path))))
 
 (defun glassmacs-recovery--prune-replaced (old records)
   "Remove only replaced versions of the same document after publication.
@@ -932,8 +970,14 @@ A positive retain decision resets the review count for the item."
     (when (glassmacs-recovery--transaction-pending-p)
       (condition-case err
           (glassmacs-recovery--with-writer #'ignore)
-        (error (display-warning 'glassmacs-recovery (error-message-string err)
-                                :warning))))
+        (error
+         (display-warning
+          'glassmacs-recovery
+          (if (glassmacs-recovery--set-marker-aside)
+              (concat "An interrupted recovery write could not be settled. "
+                      "Its record was set aside, and recovery continues.")
+            (error-message-string err))
+          :warning))))
     (glassmacs-recovery--quarantine-review)
     ;; Offer both.  Answering one question must not hide the other list.
     (when (and (file-readable-p (glassmacs-recovery--manifest-path))
@@ -1386,11 +1430,14 @@ Write this session's own crash index only.  Return non-nil on success."
               (glassmacs-recovery--write-index-transaction
                index (nreverse records) windows))
              ((null failures) (glassmacs-recovery--delete-index index)))
-            (when failures
+            ;; Snapshots repeat every idle minute; warn once per problem.
+            (setq failures (and failures (string-join (nreverse failures) ", ")))
+            (when (and failures
+                       (not (equal failures glassmacs-recovery--reported-failures)))
               (display-warning 'glassmacs-recovery
-                               (concat "Latest edits not backed up: "
-                                       (string-join (nreverse failures) ", "))
+                               (concat "Latest edits not backed up: " failures)
                                :warning))
+            (setq glassmacs-recovery--reported-failures failures)
             (null failures)))
       (error (display-warning 'glassmacs-recovery
                               (error-message-string err) :warning)

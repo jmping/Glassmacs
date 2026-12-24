@@ -6,9 +6,11 @@
 ;; property ESS maintains), sends a short command through `ess-send-string',
 ;; and polls for completion without waiting synchronously for R evaluation.
 ;;
-;; A queued submission is a private UTF-8 source file evaluated as one unit.
-;; R publishes its outcome to a private result file before returning to the
-;; prompt. Prompt-shaped user output alone cannot complete an entry.
+;; A submission to R on this computer is a private UTF-8 source file evaluated
+;; as one unit.  R publishes its outcome to a private result file before
+;; returning to the prompt, so prompt-shaped output alone cannot complete an
+;; entry.  R anywhere else cannot read that file: there the code is typed into
+;; the console, and completion only means that R returned to its prompt.
 ;; Uncertain work is never replayed automatically.
 
 (require 'cl-lib)
@@ -61,7 +63,9 @@
   ;; commands submitted after the interrupt still run.
   (held nil)
   reason submitted-at started-at finished-at removed-at original-position
-  job-directory)
+  job-directory
+  ;; Non-nil when the source was typed into the console, not staged.
+  typed)
 
 (defvar glassmacs-sessions--list nil "Registered sessions, oldest first.")
 (defvar glassmacs-sessions--counter 0)
@@ -249,44 +253,97 @@ Do not change process markers or feed synthetic text through ESS filters."
     (write-region contents nil path nil 'silent))
   (set-file-modes path #o600))
 
-(defun glassmacs-sessions--dispatch (process entry)
-  "Stage ENTRY on the local R host, then send only a short source command.
-Do not send a script piecemeal through a terminal. Remote processes need a
-host-specific staging adapter and must not receive local filesystem paths."
+;; The code R evaluates for one staged submission.  It must behave like code
+;; typed at the prompt: errors stay uncaught, so R reports the failing call,
+;; `traceback()' works and `options(error=)' is honored.  `on.exit' publishes
+;; the outcome however evaluation ends, including after leaving `browser()'.
+;; Lines are marked as UTF-8 rather than converted, because R started without
+;; a UTF-8 locale cannot represent them.
+(defconst glassmacs-sessions--job-template
+  "glassmacs_run <- function(source, pending, result, label) {
+  status <- \"failed\"
+  on.exit({
+    writeLines(status, pending)
+    if (!file.rename(pending, result)) warning(\"Glassmacs could not record the result\")
+  })
+  lines <- readLines(source, warn = FALSE, encoding = \"UTF-8\")
+  code <- parse(text = lines, keep.source = TRUE, encoding = \"UTF-8\",
+                srcfile = srcfilecopy(label, lines))
+  value <- NULL
+  withCallingHandlers(
+    for (i in seq_along(code)) {
+      this <- withVisible(eval(code[i], .GlobalEnv))
+      value <- this$value
+      if (this$visible) if (isS4(value)) methods::show(value) else print(value)
+    },
+    interrupt = function(e) status <<- \"interrupted\")
+  status <- \"completed\"
+  invisible(value)
+}
+glassmacs_run(%s, %s, %s, %s)
+"
+  "R program that evaluates one submission and publishes its outcome.")
+
+(defun glassmacs-sessions--local-r-p (process)
+  "Whether PROCESS is certainly R running on this computer.
+Only such a process can read a file staged here.  Remote directories,
+SSH or Mosh, and a shell in which the user started R (`ess-remote') all
+answer nil, and so does a custom launcher, which may enter a container."
   (let* ((buffer (process-buffer process))
          (directory (and (buffer-live-p buffer)
-                         (buffer-local-value 'default-directory buffer))))
-    (when (or (and directory (file-remote-p directory))
-              (process-get process 'remote)
-              (member (file-name-nondirectory (or (car (process-command process)) ""))
-                      '("ssh" "mosh")))
-      (user-error "Queued R execution needs a host-local staging adapter for remote R"))
-    (let* ((default-directory temporary-file-directory)
-           (job (make-temp-file "glassmacs-r-" t))
-           (source (expand-file-name "source.R" job))
-           (wrapper (expand-file-name "run.R" job))
-           (result (expand-file-name "result" job))
-           (pending (expand-file-name "result.pending" job))
-           (command (format "base::source(%s,local=base::new.env(parent=base::baseenv()),encoding=\"UTF-8\")"
-                            (json-encode-string wrapper))))
-      (setf (glassmacs-entry-job-directory entry) job)
-      (set-file-modes job #o700)
-      (unless (< (string-bytes (encode-coding-string command 'utf-8)) 1000)
-        (error "R submission staging path is too long for the terminal"))
-      (glassmacs-sessions--job-write source (glassmacs-entry-source entry))
-      (glassmacs-sessions--job-write
-       wrapper
-       (format (concat "outcome <- tryCatch({source(%s,local=.GlobalEnv,"
-                       "encoding=\"UTF-8\",print.eval=TRUE); \"completed\"},\n"
-                       "error=function(e) {message(conditionMessage(e)); \"failed\"},\n"
-                       "interrupt=function(e) {\"interrupted\"})\n"
-                       "writeLines(outcome,%s)\n"
-                       "if (!file.rename(%s,%s)) stop(\"Glassmacs result publication failed\")\n")
-               (json-encode-string source)
-               (json-encode-string pending)
-               (json-encode-string pending)
-               (json-encode-string result)))
-      (glassmacs-sessions--send process command))))
+                         (buffer-local-value 'default-directory buffer)))
+         (command (process-command process))
+         (case-fold-search nil))
+    (and (not (and directory (file-remote-p directory)))
+         (not (process-get process 'remote))
+         (consp command)
+         (string-match-p "\\`R\\(?:term\\)?\\(?:[-.0-9]+\\)?\\(?:\\.exe\\)?\\'"
+                         (file-name-nondirectory (car command))))))
+
+(defun glassmacs-sessions--dispatch (process entry)
+  "Send ENTRY's code to R in PROCESS as one unit when R can read it.
+Stage it for R on this computer and send only a short command, so that a
+long script neither blocks Emacs nor is cut off by the terminal.  Type it
+into the console of any other R."
+  (if (glassmacs-sessions--local-r-p process)
+      (glassmacs-sessions--dispatch-staged process entry)
+    (setf (glassmacs-entry-typed entry) t)
+    (glassmacs-sessions--send process (glassmacs-entry-source entry))))
+
+(defun glassmacs-sessions--dispatch-staged (process entry)
+  "Write ENTRY's code to a private directory and have R in PROCESS run it."
+  (let* ((default-directory temporary-file-directory)
+         (job (make-temp-file "glassmacs-r-" t))
+         (source (expand-file-name "source.R" job))
+         (wrapper (expand-file-name "run.R" job))
+         (command (format (concat "base::invisible(base::source(%s,"
+                                  "local=base::new.env(parent=base::baseenv()))$value)")
+                          (json-encode-string wrapper))))
+    (setf (glassmacs-entry-job-directory entry) job)
+    (set-file-modes job #o700)
+    (unless (< (string-bytes (encode-coding-string command 'utf-8)) 1000)
+      (error "R submission staging path is too long for the terminal"))
+    (glassmacs-sessions--job-write source (glassmacs-entry-source entry))
+    (glassmacs-sessions--job-write
+     wrapper
+     (format glassmacs-sessions--job-template
+             (json-encode-string source)
+             (json-encode-string (expand-file-name "result.pending" job))
+             (json-encode-string (expand-file-name "result" job))
+             (json-encode-string (or (glassmacs-entry-id entry) "submission"))))
+    (glassmacs-sessions--send process command)))
+
+(defun glassmacs-sessions--outcome (entry process)
+  "Return (STATE . REASON) once ENTRY has ended in idle PROCESS, else nil."
+  (if (glassmacs-entry-typed entry)
+      ;; Nothing but the prompt tells how typed code ended.
+      (if (glassmacs-sessions--continuation-p process)
+          '(uncertain . "R is at a continuation prompt (incomplete expression?)")
+        '(completed . "R returned to its prompt"))
+    (pcase (glassmacs-sessions--submission-result entry)
+      ('completed '(completed . "R confirmed successful evaluation"))
+      ('failed '(failed . "R reported an evaluation error"))
+      ('uncertain '(uncertain . "R evaluation was interrupted")))))
 
 (defun glassmacs-sessions--submission-result (entry)
   "Return ENTRY's published R result, or nil while it is unknown.
@@ -308,7 +365,9 @@ A missing or malformed receipt never implies success."
   (let* ((session (glassmacs-sessions-find process))
          (entry (or (and session (glassmacs-queue-running session))
                     (process-get process 'glassmacs-interrupted-job))))
-    (or (null entry) (glassmacs-sessions--submission-result entry))))
+    (or (null entry)
+        (glassmacs-entry-typed entry)
+        (glassmacs-sessions--submission-result entry))))
 
 (defun glassmacs-r--output-prompt-suffix (regexp string)
   "Return a final primary prompt matched by REGEXP in STRING, or nil.
@@ -1209,18 +1268,17 @@ when no live target exists or SOURCE is blank."
         (process-put process 'glassmacs-interrupted-job nil)))
     (when (and running (glassmacs-sessions--process-live-p process)
                (not (process-get process 'busy)))
-      (when-let* ((result (glassmacs-sessions--submission-result running)))
+      (when-let* ((outcome (glassmacs-sessions--outcome running process)))
         (glassmacs-sessions--cleanup-job running)
-        (glassmacs-sessions--finish
-         running result (pcase result
-                          ('completed "R confirmed successful evaluation")
-                          ('failed "R reported an evaluation error")
-                          (_ "R evaluation was interrupted or uncertain")))
-        (when (or (eq result 'uncertain)
-                  (and (eq result 'failed) glassmacs-r-pause-queue-on-error))
+        (glassmacs-sessions--finish running (car outcome) (cdr outcome))
+        (when (or (eq (car outcome) 'uncertain)
+                  (and (eq (car outcome) 'failed) glassmacs-r-pause-queue-on-error))
           (glassmacs-sessions--pause
-           session (format "%s: %s" (glassmacs-entry-id running)
-                           (glassmacs-entry-reason running))))
+           session
+           (if (glassmacs-sessions--continuation-p process)
+               (format "R is waiting for the rest of an incomplete expression after %s"
+                       (glassmacs-entry-id running))
+             (format "%s: %s" (glassmacs-entry-id running) (cdr outcome)))))
         (setq running nil)))
     (cond
      ((not (glassmacs-sessions--process-live-p process))
@@ -1333,6 +1391,30 @@ chose to cancel that input; nil leaves the queue paused."
           (process-put process 'sec-prompt t)
           t))))
 
+(defun glassmacs-queue--settle-interrupted (session)
+  "Return non-nil once SESSION's interrupted submission no longer blocks it.
+R normally confirms the end itself.  If it is idle but never did, only the
+user can see whether it is ready, so ask instead of requiring a restart
+that would lose every R object."
+  (let* ((process (glassmacs-session-process session))
+         (interrupted (process-get process 'glassmacs-interrupted-job)))
+    (cond
+     ((or (null interrupted) (glassmacs-sessions--submission-result interrupted)) t)
+     ((process-get process 'busy)
+      (user-error "R is still stopping %s; resume the queue when its prompt returns"
+                  (glassmacs-entry-id interrupted)))
+     ((eq (glassmacs-dialog-choose
+           (format "R did not confirm that %s ended." (glassmacs-entry-id interrupted))
+           '((resume "R Is Ready, Resume" :key ?r
+                     :description "Continue with the queued commands")
+             (cancel "Keep Paused" :key ?c :cancel t :default t
+                     :description "Leave R and the queue as they are"))
+           "Resume only if the console shows R's prompt (>) and nothing is running.")
+          'resume)
+      (glassmacs-sessions--cleanup-job interrupted)
+      (process-put process 'glassmacs-interrupted-job nil)
+      t))))
+
 (defun glassmacs-queue-resume (session)
   "Resume dispatching pending commands for a live SESSION.
 This also releases commands held since an interrupt.  If R is waiting
@@ -1342,12 +1424,8 @@ first instead of appending queued commands to it."
   (unless (eq (glassmacs-session-state session) 'ready)
     (user-error "R session %s has terminated; its commands are not replayed"
                 (glassmacs-session-id session)))
-  (when-let* ((process (glassmacs-session-process session))
-              (interrupted (process-get process 'glassmacs-interrupted-job)))
-    (unless (glassmacs-sessions--submission-result interrupted)
-      (user-error (concat "R has not confirmed the end of the interrupted submission. "
-                          "Wait for the result or terminate and restart this R session"))))
-  (if (not (glassmacs-queue--clear-continuation session))
+  (if (not (and (glassmacs-queue--settle-interrupted session)
+                (glassmacs-queue--clear-continuation session)))
       (progn (message "The queue for %s stays paused" (glassmacs-session-id session))
              nil)
     (setf (glassmacs-session-paused session) nil
