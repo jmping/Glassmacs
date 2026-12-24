@@ -10,6 +10,45 @@
 
 > **Verification note (2026-11-06):** This document describes its subject area, not a current PR integration queue. For implementation and acceptance evidence consult the [acceptance matrix](acceptance-matrix.md); native macOS GUI acceptance is local, not a GitHub CI gate. Historical milestones and dated claims below should not be interpreted as current release certification.
 
+
+## Native drag/drop and Pasteboard boundary (M6; source implementation)
+
+Glassmacs keeps **upstream GNU Emacs Cocoa's event and Pasteboard handlers** rather than installing a replacement drag manager, clipboard format translator, or second text input path. The **Glassmacs → About Drag & Drop…** command explains how the existing Cocoa integration works. `M-x glassmacs-native-open-dropped-files` provides an explicit local-file fallback; it validates all paths before opening any file, deduplicates repeat paths, preserves order, and refuses remote/TRAMP, missing and nonregular files without creating remote connections or partially opening a mixed collection.
+
+This does **not** constitute physical acceptance of Finder drag/drop or external rich Pasteboard formats. Test actual multiple-file drops, text drops in R/ESS/minibuffer versus prose, filenames containing spaces/non-ASCII characters, drop rejection/undo, normal Command-C/Command-V, the explicit plain-text commands, and interoperable HTML/RTF/PDF clipboard sources. Confirm no smart text substitutions or spelling correction in source code or commands and no new keymap takeover. macOS Shortcuts/AppleScript orchestration remains separate future work; avoid unverified system Services or automation registrations.
+
+## Local document lifecycle — explicit Rename and Move (M5, source implementation)
+
+The File menu offers **Rename Saved Document…** and **Move Saved Document…**, using Emacs's `rename-file` and `set-visited-file-name` rather than an independent document database or Finder subprocess. These are explicit actions on an existing, clean, unchanged local visited file. The operation refuses TRAMP files, symbolic-link source identities, nonexistent or stale files, invalid names, destination collisions, nonexistent target directories and files already visited at the proposed destination. Modified buffers must be saved manually before moving. New files are never silently created and destination files are never overwritten. **Cross-volume moves are explicitly refused** until an independently reviewed copy/verify/rollback design exists; use Finder for those transfers rather than treating a copy-then-delete operation as an atomic rename.
+
+The existing Emacs buffer, its contents and windows remain authoritative. If the disk move succeeds but Emacs cannot update its visited filename, the command attempts to put the file back and reports any failed rollback. The normal `recentf`, `desktop`, Glassmacs workspace and recovery facilities remain the only document state mechanisms. This integration is **not yet qualified on a physical Mac**: confirm Finder identity, multiple windows on the same buffer, destination rename conflicts, file-watch notifications, auto-revert and external file changes, iCloud and removable volumes, and recovery of partial failure before public release.
+
+## Appearance follows macOS by explicit opt-in (M4; source implementation)
+
+Glassmacs has two native-friendly themes already. The new **Glassmacs → Appearance** menu allows **Preserve Current Emacs Theme** (default), **Follow macOS Appearance**, **Glassmacs Light**, and **Glassmacs Dark**. System following reads macOS' `AppleInterfaceStyle` global preference using `/usr/bin/defaults` without a shell and polls only when the user opted in on graphical macOS. It does not silently replace a user-installed theme; any enabled third-party theme blocks automatic switching. Manual mode stops polling without changing the current theme. Users can also change `glassmacs-appearance-policy` through Emacs Customize, so configuration remains ordinary Emacs Lisp.
+
+The current source uses a best-effort periodic preference read; rapid appearance changes and mixed-appearance multi-display setups require real Cocoa acceptance. Automatic theme refresh must not affect buffer contents, keymaps, terminal frames, code syntax, selection, spell checking or user preferences. Test switching light/dark in macOS System Settings, custom themes, multiple graphical frames, background/foreground, cold startup with custom.el, and stopping/restarting monitoring. No permission prompt or network access is required.
+
+## Quick Look, Open With, and upstream macOS Services (experimental)
+
+The File menu also provides **Quick Look Saved Document…** (the system Quick Look viewer) and **Open With Application…** (choose an installed `.app` using standard Emacs file selection, then ask LaunchServices to open the saved document). These commands use the existing local file on disk. They do not save dirty buffers, access TRAMP paths, infer an R execution host, export a document, alter editor keymaps, or run shell text supplied by the document. A file that changed on disk is refused until revisited. System Quick Look and LaunchServices delivery remain **unverified on physical macOS**, despite passing CI command/argument tests.
+
+For **Services**, the upstream Cocoa GNU Emacs app already provides the application menu's Services submenu and `ns-service-*` commands; Glassmacs does not register a duplicate provider. The **Glassmacs → About macOS Services…** command lists the available upstream commands and explains the distinction. Whether each third-party service appears, accepts the intended text and behaves accessibly must be checked with an actual macOS user session; a menu entry is not proof of delivery. Services may transmit selected text to external applications and must be invoked by the user.
+
+Physical acceptance on a disposable local profile: use a saved PDF and an R source file; verify Quick Look opens the exact saved file and closing the preview does not alter Glassmacs; choose Preview or another installed application with Open With and verify exact target/file; confirm dirty, remote, missing or stale files are refused. Test Services from a selected plain-text region and confirm the native service receives only the intended text, with no unexpected substitutions or automatic forwarding. Use VoiceOver to traverse application/File/Edit/Services menus, verify names and enabled states, keyboard focus returns to the Emacs document after dismissing system windows, and no extra Glassmacs windows appear. Test at least one clean macOS account and a non-English keyboard layout. No automatic accessibility permission request or network action should occur at launch.
+
+## Native application actions (experimental; physical validation pending)
+
+Glassmacs retains standard Emacs buffer and keymap semantics while making additional macOS actions available from File and Edit menus. **Reveal in Finder**, **Open in Default App**, and **Copy File Path** work on existing local files only; the second requires an unchanged, saved file. All reject TRAMP paths without probing the remote host. **Copy as Plain Text** and **Paste as Plain Text** preserve exact characters in prose and source-code input, without text substitutions or retained rich-text styling. These are explicit commands, not replacements for standard Command-C/Command-V.
+
+**Print Saved PDF (macOS)…** invokes a bundled universal Swift/PDFKit helper and displays the system Print/PDF dialog for an explicitly saved, unchanged local PDF. It does not quietly render R Markdown, Quarto, Sweave or other source formats; those workflows must separately produce a PDF first. The existing **Print Document (Emacs Spooler)…** action remains available and is not misrepresented as a native dialog. The native helper, dialog, modal cancellation and output destination need real physical Mac testing; CI only verifies build, packaging and refusal behavior. No automatic sharing, file export or user installation occurs.
+
+## Native Share (experimental; pending macOS physical acceptance)
+
+The File menu exposes Share Selected Text and Share Saved Document when the bundled Cocoa Share helper is executable. This helper invokes the system NSSharingServicePicker using the existing selected text or an existing saved local file. Text reaches the helper through stdin, **not** a shell invocation or argv. The document action refuses unsaved, modified, remote/TRAMP, symlink and nonexistent files, and never silently saves or exports them. The helper's picker is a short-lived independent native UI; it does not create a second editing engine or modify Emacs buffers. The user must choose a destination in the system picker before any share is attempted.
+
+These paths require a native Cocoa build and real Share picker acceptance. Linux/ERT verification of the command policy does **not** prove that macOS presents or dismisses the picker correctly. Test failures, cancellation, paths with spaces, Unicode selections, privacy and signing/notarization before enabling this as a public release feature. Outside graphical macOS the commands refuse cleanly.
+
 ## Architecture decision
 
 Glassmacs is assembled as one top-level `Glassmacs.app` using the complete
@@ -471,3 +510,31 @@ provide the corresponding source and notices required by its licenses.
 ### Notarization
 
 `scripts/update-build-sign --notarize` runs `scripts/notarize-staple` after Developer ID signing: it submits a temporary ZIP with `xcrun notarytool submit --wait`, requires `Accepted`, preserves Apple's log in `build/artifacts/`, then runs `stapler staple`/`validate`, `codesign --verify --deep --strict` and `spctl --assess`. The distribution ZIP is created only afterwards, and its info file records the submission ID, status, signing authority, commit, ESS version and SHA-256. Without `--notarize` the ZIP is named `...-unnotarized.zip`. `--require-notarization` is the release mode (implies `--notarize`, refuses `--skip-tests`). Credentials live only in the Keychain: run `xcrun notarytool store-credentials glassmacs-notary` once (or pass `--notary-profile NAME` / set `GLASSMACS_NOTARY_PROFILE`). A rejected submission fails the build and produces no ZIP.
+
+## Distribution releases
+
+For versioned Developer ID signing, notarized DMGs, release evidence and
+publication, see [macOS distribution candidates](macos-distribution.md).
+
+## Runtime capability inventory (EP-01)
+
+Run `M-x glassmacs-show-build-capabilities` in Glassmacs to inspect the
+running Emacs build. For machine-readable evidence, evaluate
+`(glassmacs-build-capabilities-json)` in the same process, or run
+the packaged executable in batch mode with the Glassmacs init loaded:
+
+```sh
+APP=/Applications/Glassmacs.app
+GLASSMACS_HOME="$(mktemp -d)" "$APP/Contents/MacOS/Emacs" -Q --batch \
+  -l "$APP/Contents/Resources/Glassmacs/init.el" \
+  --eval '(princ (glassmacs-build-capabilities-json))'
+```
+
+The report distinguishes runtime availability probes from advertised build
+flags and API presence. It does not run native compilation, load external
+modules, test TLS connections, inspect user files, or establish GUI
+acceptance. Native JIT and trampoline policy remain unchanged. Record the
+report separately for each architecture and artifact; do not infer Intel
+results from an ARM64 run. Compare against the same Emacs Plus version
+before deciding whether an upstream capability is missing. This is an
+inventory, not a release certification.

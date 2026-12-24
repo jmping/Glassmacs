@@ -32,15 +32,16 @@
   (should-not flyspell-use-meta-tab)
   (should-not flyspell-abbrev-p)
   (should-not (lookup-key flyspell-mode-map (kbd "M-TAB")))
-  (should-not glassmacs-check-spelling-while-typing))
+  (should (default-value 'glassmacs-check-spelling-while-typing)))
 
-(ert-deftest glassmacs-spelling-while-typing-is-prose-only-and-opt-in ()
+(ert-deftest glassmacs-spelling-while-typing-is-prose-only-and-can-be-disabled ()
   (let (enabled)
     (cl-letf (((symbol-function 'flyspell-mode)
                (lambda (&optional arg) (push (cons major-mode arg) enabled)))
               ((symbol-function 'glassmacs-spelling-program)
                (lambda () "/bin/hunspell")))
-      (with-temp-buffer (text-mode))
+      (let ((glassmacs-check-spelling-while-typing nil))
+        (with-temp-buffer (text-mode)))
       (should-not enabled)
       (let ((glassmacs-check-spelling-while-typing t))
         (with-temp-buffer (text-mode))
@@ -59,7 +60,8 @@
   "With a real checker, misspellings are marked and the text is untouched."
   (let ((program (glassmacs-spelling-program)))
     (unless program (ert-skip "No spell checker is installed"))
-    (let ((ispell-program-name program)
+    (let ((glassmacs-check-spelling-while-typing nil)
+          (ispell-program-name program)
           ;; Checkers pick their dictionary from LANG, which test machines
           ;; may not set; on macOS, Cocoa Emacs and the shell import set it.
           (process-environment (cons "LANG=en_US.UTF-8" process-environment))
@@ -176,22 +178,37 @@
           (should (gethash "mtcars" glassmacs-spelling--r-names)))
       (delete-process process))))
 
-(ert-deftest glassmacs-spelling-document-check-accepts-skipped-words-for-session-only ()
-  (glassmacs-spelling-test--with-names '("mtcars")
-    (with-temp-buffer
-      (insert "Fit mtcars and my_data; teh end.")
-      (let (accepted)
-        (cl-letf (((symbol-function 'glassmacs-spelling--require-program) #'ignore)
-                  ((symbol-function 'glassmacs-spelling-refresh-r-names) #'ignore)
-                  ((symbol-function 'ispell-region)
-                   (lambda (&rest _) (setq accepted ispell-buffer-session-localwords))))
-          (glassmacs-check-spelling))
-        (should (member "mtcars" accepted))
-        (should (member "data" accepted))
-        (should-not (member "teh" accepted))
-        ;; Nothing persists after the check, and the text is unchanged.
-        (should-not ispell-buffer-session-localwords)
-        (should (equal (buffer-string) "Fit mtcars and my_data; teh end."))))))
+(ert-deftest glassmacs-spelling-review-protects-occurrences-not-word-types ()
+  (with-temp-buffer
+    (insert (propertize "teh" 'face 'markdown-inline-code-face)
+            " teh my_data")
+    (let (reviewed)
+      (cl-letf (((symbol-function 'glassmacs-spelling--require-program) #'ignore)
+                ((symbol-function 'glassmacs-spelling-refresh-r-names) #'ignore)
+                ((symbol-function 'ispell-word)
+                 (lambda (&rest _)
+                   (push (buffer-string) reviewed)
+                   (should (= (- (point-max) (point-min)) 3))
+                   (delete-region (point-min) (point-max))
+                   (insert "the"))))
+        (glassmacs-check-spelling))
+      (should (equal reviewed '("teh")))
+      (should (equal (buffer-string) "teh the my_data")))))
+
+(ert-deftest glassmacs-spelling-review-tracks-length-changing-corrections ()
+  (with-temp-buffer
+    (insert "teh adn")
+    (let (reviewed)
+      (cl-letf (((symbol-function 'glassmacs-spelling--require-program) #'ignore)
+                ((symbol-function 'glassmacs-spelling-refresh-r-names) #'ignore)
+                ((symbol-function 'ispell-word)
+                 (lambda (&rest _)
+                   (push (buffer-string) reviewed)
+                   (delete-region (point-min) (point-max))
+                   (insert "longer"))))
+        (glassmacs-check-spelling))
+      (should (equal reviewed '("adn" "teh")))
+      (should (equal (buffer-string) "longer longer")))))
 
 (ert-deftest glassmacs-spelling-real-checker-flags-only-prose-misspellings ()
   (let ((program (glassmacs-spelling-program)))
@@ -244,6 +261,54 @@
               (should (gethash "mtcars" glassmacs-spelling--r-names)))))
       (when (buffer-live-p buffer)
         (let ((kill-buffer-query-functions nil)) (kill-buffer buffer))))))
+
+(ert-deftest glassmacs-spelling-buffer-overrides-survive-global-changes ()
+  (let ((glassmacs-check-spelling-while-typing nil)
+        (a (generate-new-buffer " *spell-a*"))
+        (b (generate-new-buffer " *spell-b*")))
+    (unwind-protect
+        (cl-letf (((symbol-function 'glassmacs-spelling--require-program) #'ignore)
+                  ((symbol-function 'glassmacs-spelling-program) (lambda () "checker"))
+                  ((symbol-function 'flyspell-mode)
+                   (lambda (arg) (setq-local flyspell-mode (> arg 0)))))
+          (with-current-buffer a
+            (text-mode)
+            (glassmacs-toggle-buffer-spelling)
+            (should flyspell-mode))
+          (with-current-buffer b
+            (text-mode)
+            (should-not flyspell-mode))
+          (let ((glassmacs-check-spelling-while-typing t))
+            (with-current-buffer a
+              (glassmacs-toggle-buffer-spelling)
+              (glassmacs-spelling--apply-buffer)
+              (should-not flyspell-mode)
+              (should-error (glassmacs-check-spelling) :type 'user-error)
+              (glassmacs-reset-buffer-spelling)
+              (should flyspell-mode))
+            (with-current-buffer b
+              (glassmacs-spelling--apply-buffer)
+              (should flyspell-mode))))
+      (kill-buffer a)
+      (kill-buffer b))))
+
+(ert-deftest glassmacs-spelling-protects-known-hyphenated-commands ()
+  (should (equal (glassmacs-spelling-test--skipped
+                  "Use find-file but not teh.")
+                 '("find" "file"))))
+
+(ert-deftest glassmacs-spelling-cache-is-buffer-local ()
+  (let ((a (generate-new-buffer " *spell-cache-a*"))
+        (b (generate-new-buffer " *spell-cache-b*")))
+    (unwind-protect
+        (progn
+          (with-current-buffer a
+            (setq glassmacs-spelling--r-names (make-hash-table :test #'equal))
+            (puthash "uniqueobject" t glassmacs-spelling--r-names))
+          (with-current-buffer b
+            (should-not glassmacs-spelling--r-names)))
+      (kill-buffer a)
+      (kill-buffer b))))
 
 (provide 'test-glassmacs-spelling)
 ;;; test-glassmacs-spelling.el ends here

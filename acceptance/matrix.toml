@@ -25,7 +25,7 @@
 # A green batch run never counts as GUI acceptance: packaged_app is "ci"
 # only when a Layer B check or Layer C scenario runs against the app.
 
-reviewed = "2026-10-29"
+reviewed = "2026-12-03"
 
 [[check]]
 id = "DIST-001"
@@ -313,7 +313,7 @@ severity = "P1"
 evidence = ["aquamacs#235"]
 exposure = "Correction choices are shown by ispell/flyspell menus, drawn by Cocoa."
 layers = ["A", "D"]
-tests = ["ert:glassmacs-spelling-highlights-but-never-changes-typed-text", "ert:glassmacs-spelling-document-check-accepts-skipped-words-for-session-only"]
+tests = ["ert:glassmacs-spelling-highlights-but-never-changes-typed-text", "ert:glassmacs-spelling-review-protects-occurrences-not-word-types"]
 implemented = "yes"
 automated = "partial"
 packaged_app = "NOT RUN"
@@ -327,7 +327,7 @@ severity = "P0"
 evidence = ["policy:literal-text-entry"]
 exposure = "macOS spelling (AppleSpell via enchant) must only check, never correct, quote or replace."
 layers = ["A", "D"]
-tests = ["ert:glassmacs-spelling-never-corrects-on-its-own", "ert:glassmacs-spelling-while-typing-is-prose-only-and-opt-in"]
+tests = ["ert:glassmacs-spelling-never-corrects-on-its-own", "ert:glassmacs-spelling-while-typing-is-prose-only-and-can-be-disabled"]
 implemented = "yes"
 automated = "partial"
 packaged_app = "NOT RUN"
@@ -627,14 +627,14 @@ title = "ESS, R and Quarto run from the app"
 severity = "P1"
 evidence = ["glassmacs:issue-34-other-risks"]
 exposure = "Subprocesses need the imported PATH and the R installation's Quartz device."
-layers = ["A", "D"]
-tests = ["ert:glassmacs-ess-starts-r-and-evaluates-when-available", "ert:glassmacs-chunks-run-in-a-real-r-session"]
+layers = ["A", "C", "D"]
+tests = ["ert:glassmacs-ess-starts-r-and-evaluates-when-available", "ert:glassmacs-chunks-run-in-a-real-r-session", "gui:packaged-live-ess-r-console"]
 implemented = "yes"
 automated = "partial"
 packaged_app = "NOT RUN"
 clean_machine = "NOT RUN"
 manual = ["With CRAN R installed, start R from the R menu, evaluate plot(cars): a Quartz window shows the plot and editing focus returns to the document."]
-rationale = "R is not installed on the macOS runner; ESS/R runs in the Linux integration job."
+rationale = "Linux CI runs real ESS/R; packaged macOS has a dedicated GUI smoke scenario that remains NOT RUN until executed on a physical Mac with R installed. Quartz/Intel/multi-console remain manual gates."
 
 [[check]]
 id = "RCONSOLE-001"
@@ -699,14 +699,15 @@ id = "APPEAR-001"
 title = "Light and dark appearance changes"
 severity = "P2"
 evidence = ["glassmacs:issue-34-other-risks"]
-exposure = "Glassmacs does not yet follow the system appearance (deferred)."
-layers = ["D"]
-tests = []
-implemented = "no"
-automated = "no"
+exposure = "Optional system appearance following is implemented in Lisp, but its actual Cocoa behavior, focus, theme preservation and multi-frame rendering have not been exercised on a physical Mac."
+layers = ["A", "D"]
+tests = ["ert:glassmacs-appearance-default-is-manual", "ert:glassmacs-appearance-no-global-theme-takeover", "ert:glassmacs-appearance-system-refresh-idempotent", "ert:glassmacs-appearance-system-can-switch-light-dark", "ert:glassmacs-appearance-manual-never-switches", "ert:glassmacs-appearance-macos-read-never-uses-shell", "ert:glassmacs-appearance-toggle-timer-does-not-leak"]
+implemented = "partial"
+automated = "partial"
 packaged_app = "NOT RUN"
 clean_machine = "NOT RUN"
-manual = ["Switch System Settings > Appearance between Light and Dark while Glassmacs runs: windows stay readable (following the change is not yet implemented)."]
+rationale = "The source implements opt-in preference polling; static ERT checks do not verify actual Cocoa appearance notifications, display frames or custom theme persistence."
+manual = ["With manual policy, change macOS Light/Dark and verify Glassmacs retains the selected Emacs theme; with system policy opt-in, verify Glassmacs light/dark changes in a live Cocoa frame.", "Use a third-party Emacs theme, two graphical frames, a non-English keyboard and an alternate display; verify no automatic theme replacement, text mutation, focus loss or redraw problems.", "Disable system following and restart: timer stops and user-selected preferences persist."]
 
 [[check]]
 id = "SEC-001"
@@ -766,3 +767,125 @@ packaged_app = "ci"
 clean_machine = "NOT RUN"
 manual = ["When updating the Emacs pin, confirm the new release contains upstream commit ef448d2ca.", "Close and reopen windows repeatedly (Command-W, Dock click, full screen) for a few minutes: Glassmacs never stops responding."]
 rationale = "The GUI scenarios close and reopen windows under deadlines, so a freeze fails them, but the race is not reliably reproducible."
+
+[[check]]
+id = "SHARE-001"
+title = "Explicit macOS Share keeps selected text and saved files in scope"
+severity = "P1"
+evidence = ["glassmacs:macos-share"]
+exposure = "Sharing the wrong selection or file would disclose research contents; a native share service must be explicitly invoked."
+layers = ["A", "B", "D"]
+tests = ["ert:glassmacs-sharing-selection-requires-active-region", "ert:glassmacs-sharing-file-refuses-unvisited-and-dirty-buffers", "ert:glassmacs-sharing-file-refuses-remote-and-missing", "ert:glassmacs-sharing-rejects-unsupported-platform-before-process", "py:test_validator_shell_entrypoint_runs_with_literal_python_heredoc"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "ci"
+clean_machine = "NOT RUN"
+rationale = "The system Share picker requires actual physical GUI acceptance; CI verifies command policy and packaged helper, not user-visible delivery."
+manual = ["From packaged Cocoa Glassmacs, select a small Unicode region, choose File > Share > Share Selected Text, and confirm the native picker shows only that selection; cancel without sharing.", "Share an unchanged saved local file and confirm the picker receives the correct file URL.", "Try dirty, unsaved, remote, symlink and missing documents: they must refuse without saving, exporting, probing remote hosts or sharing.", "Verify a second invocation, dismissal, no selection payload in argv or diagnostics, and correct menu capability/enablement."]
+
+[[check]]
+id = "SPELL-004"
+title = "Native spelling and text substitutions do not modify commands or source"
+severity = "P0"
+evidence = ["policy:literal-text-entry"]
+exposure = "Automatic spelling correction or typography transformation can corrupt R, shell, Lisp, paths and markup."
+layers = ["A", "D"]
+tests = ["ert:glassmacs-spelling-never-corrects-on-its-own", "ert:glassmacs-spelling-while-typing-is-prose-only-and-can-be-disabled", "ert:glassmacs-spelling-review-protects-occurrences-not-word-types"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Cocoa text input, input methods and system substitution settings cannot be certified by batch tests."
+manual = ["Type, paste and complete misspelled R commands and symbols, Emacs Lisp, minibuffer commands, shell/ESS input and Quarto/Sweave code; verify exact literal text, including smart quotes and punctuation.", "Check that spell suggestions, prose highlighting and contextual spelling never rewrite text without explicit selection, create abbrevs or override completion bindings.", "Exercise real macOS spell-check, text replacement, keyboard profiles and undo on a physical Mac."]
+
+
+[[check]]
+id = "FILEMOVE-001"
+title = "Rename or move a saved local document without losing data"
+severity = "P0"
+evidence = ["glassmacs:macos-document-lifecycle"]
+exposure = "File moves, especially across volumes or during external edits, can leave Emacs buffers and filesystem paths inconsistent."
+layers = ["A", "D"]
+tests = ["ert:glassmacs-file-lifecycle-moves-saved-document-with-buffer-identity", "ert:glassmacs-file-lifecycle-refuses-dirty-file-no-mutation", "ert:glassmacs-file-lifecycle-refuses-remote-before-stat", "ert:glassmacs-file-lifecycle-refuses-collisions-and-symlinks", "ert:glassmacs-file-lifecycle-refuses-stale-source", "ert:glassmacs-file-lifecycle-move-rolls-back-on-rename-buffer-failure", "ert:glassmacs-file-lifecycle-refuses-invalid-new-name"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Source tests verify basic local-file/refusal/rollback behavior, but race conditions, aliases, multiple windows and cross-volume moves require real filesystem and Cocoa acceptance."
+manual = ["Using two Emacs windows on the same saved .R file, rename it in its current directory and verify the buffer identity, file state, frame presentation and recentf entry remain valid.", "Move an unchanged saved file within one volume and between different volumes (including a removable volume), then edit/save and reopen in Finder; verify exactly one canonical file and no document loss.", "Attempt destination conflicts, symlink aliases, external file replacement, modified source buffers, cross-volume error and filesystem-denied moves: reject safely without overwriting or losing source data.", "If any operation reports a failed rollback or uncertain state, preserve files and report exact original/destination paths without performing a second automatic move."]
+
+[[check]]
+id = "DROP-001"
+title = "Native Finder file drop keeps literal paths and existing Cocoa ownership"
+severity = "P1"
+evidence = ["glassmacs:macos-native-drop"]
+exposure = "Drag and drop can open the wrong file, trigger unintended remote access, duplicate native windows or rewrite literal input."
+layers = ["A", "D"]
+tests = ["ert:glassmacs-native-dropped-files-are-local-deduplicated-and-ordered", "ert:glassmacs-native-dropped-files-reject-mixed-remote-atomically", "ert:glassmacs-native-dropped-files-refuse-missing-and-directories", "ert:glassmacs-native-drag-drop-discovery-not-a-replacement-handler"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Explicit local-file opening fallback is tested; the actual Finder-to-Cocoa drag event and Pasteboard formats have not been tested on a physical Mac."
+manual = ["Drop two local files with Unicode and spaces in the names onto a packaged Glassmacs Cocoa frame; verify expected files open once, with unchanged existing buffers and exact file identity.", "Drop text into prose, R, ESS and minibuffer contexts while macOS smart punctuation and substitutions are enabled: source and commands remain literal and no unrequested editing occurs.", "Exercise drag cancellation, missing files, multiple native windows and document-in-progress restoration; verify no duplicate windows, remote connections or unintended changes."]
+
+
+[[check]]
+id = "QL-001"
+title = "Saved local documents use macOS Quick Look without changing Emacs"
+severity = "P1"
+evidence = ["glassmacs:macos-quick-look"]
+exposure = "External previews must not silently save, render, transmit, open remote files or discard buffer edits."
+layers = ["A","D"]
+tests = ["ert:glassmacs-native-quick-look-explicit-unchanged-file-only","ert:glassmacs-native-quick-look-refuses-tramp-without-probing","ert:glassmacs-native-quick-look-and-open-with-reject-stale-disk-files"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Unit tests confirm scope and argv only; actual Quick Look windows, focus, cancellation and document fidelity require physical Cocoa testing."
+manual = ["On a physical Mac open a saved PDF and .qmd file from File > Quick Look Saved Document; confirm only the saved on-disk file is previewed, with no changes to the Emacs buffer.","Cancel and reopen Quick Look; focus and window count must recover, including multiple Emacs frames.","Attempt unsaved, dirty, stale-on-disk and TRAMP documents: they must refuse without saving, rendering, launching a viewer or probing a remote host."]
+
+[[check]]
+id = "OPENWITH-001"
+title = "Open With launches only an explicitly selected local macOS application"
+severity = "P1"
+evidence = ["glassmacs:macos-open-with"]
+exposure = "An application chosen for an external open must receive the intended saved local file and must not be inferred from executable source text."
+layers = ["A","D"]
+tests = ["ert:glassmacs-native-open-with-requires-existing-app-bundle","ert:glassmacs-native-open-with-passes-explicit-application-argv","ert:glassmacs-native-open-with-refuses-remote-file-and-app","ert:glassmacs-native-quick-look-and-open-with-reject-stale-disk-files"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Application selection and LaunchServices activation have not been accepted on an actual Mac."
+manual = ["Use File > Open With Application to select an installed .app (for example Preview) for a saved local file, and confirm the selected app opens exactly that file.","Cancel the file-selection prompt and confirm no application launches or document changes occur.","Try a dirty file, remote file, stale file, symlink .app and missing application: no unintended executable starts."]
+
+[[check]]
+id = "SERVICES-001"
+title = "System Services use upstream GNU Emacs without a duplicate provider"
+severity = "P1"
+evidence = ["glassmacs:macos-services"]
+exposure = "A duplicated services provider could obscure the Cocoa system menu or send unintended selections outside Glassmacs."
+layers = ["A","D"]
+tests = ["ert:glassmacs-native-services-do-not-override-upstream-commands"]
+implemented = "partial"
+automated = "partial"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+rationale = "Upstream Services integration exists, but menu discovery, selection dispatch and recipients vary by physical Mac and installed services."
+manual = ["Verify the macOS application menu > Services is present and About macOS Services lists available upstream commands without creating a second provider.","Select distinctive Unicode text in R and prose buffers and use one harmless installed system service; confirm the intended selection reaches only the user-selected service.","Inspect Services enablement, keyboard operation, cancellation and undo without automatic sharing or command substitutions; disable a service and verify the menu responds correctly."]
+
+[[check]]
+id = "A11Y-NATIVE-001"
+title = "VoiceOver and native dialog focus for Share, Finder, Quick Look, Print and Services"
+severity = "P1"
+evidence = ["glassmacs:macos-accessibility"]
+exposure = "Native adapters can lose focus or leave dialogs inaccessible even when a batch test passes."
+layers = ["D"]
+tests = []
+implemented = "partial"
+automated = "no"
+packaged_app = "NOT RUN"
+clean_machine = "NOT RUN"
+manual = ["With VoiceOver enabled, traverse File/Edit/Glassmacs/application Services menus and verify meaningful item labels, enabled states and keyboard navigation.","Open and cancel Share, Print/PDF, Quick Look and Open With on saved local files; verify focus returns to the source Emacs buffer, text selection and typed source remain unchanged.","Repeat with multiple windows, a non-English keyboard layout, dark mode and system text replacements enabled; confirm there is no accessibility permission prompt at launch."]
+

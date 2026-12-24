@@ -3,7 +3,7 @@
 > **Document ID:** DOC-NAV  
 > **Status:** Informational  
 > **Owner:** Glassmacs maintainers  
-> **Last reviewed:** 2026-11-06  
+> **Last reviewed:** 2026-11-26  
 > **Coverage:** Documentation navigation  
 > **Supersedes:** None
 
@@ -17,6 +17,9 @@ The existing [documentation index and authority register](index.md) (**DOC-INDEX
 - [Keybindings](keybindings.md) — keyboard profiles.
 - [Architecture](architecture.md) — component boundaries and intended design.
 - [Acceptance matrix](acceptance-matrix.md) — implementation and verification evidence.
+- [Historical November 2026 private validation candidate handoff](validation-candidate-2026-11-26.md) — frozen source SHA, scope, evidence and nonpublication gates; not authority for later integrations.
+- [Research-document integration acceptance](research-document-integration-acceptance.md) — repeatable real-render, packaged Mac and SSH acceptance with evidence requirements.
+- [Private GUI candidate 34708add](validation-candidate-34708add-gui-report.md) — dated operator-reported 14/17 GUI validation record and remaining gates; **not** release certification.
 - [Contributing](../CONTRIBUTING.md) — contributor workflow.
 - [Development](development.md) — build and test details.
 

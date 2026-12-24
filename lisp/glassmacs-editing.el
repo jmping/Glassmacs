@@ -4,15 +4,13 @@
 ;; built from standard GNU Emacs facilities.  Each behavior has its own
 ;; option in the `glassmacs-editing' group and can be turned off.
 ;;
-;; Literal text policy: nothing here changes what you type.  Glassmacs
-;; enables no automatic correction, smart quotes or punctuation, text
-;; substitution or Aquamacs-style "smart word spacing" in any context
-;; (programming, markup, mixed prose/code documents such as R Markdown,
-;; consoles or the minibuffer).  That includes options of packages
-;; Glassmacs configures: AUCTeX's smart quotes (glassmacs-latex.el) and
-;; markdown-mode's electric backquote (below).  Any such transformation must be an
-;; explicit opt-in and must never apply to source code; the
-;; `glassmacs-editing-literal-text-entry' test guards this.
+;; Literal text policy: this editing layer never autocorrects or substitutes
+;; prose, code, markup or console input.  The separately requested R-source
+;; Aquamacs assignment shortcut is an intentional, buffer-local exception:
+;; - types <-, and immediately typing - again restores the literal hyphen.
+;; It is never active in R strings/comments or consoles and can be disabled.
+;; Character warnings also never edit text without explicit confirmation.
+;; Smart quotes and electric markdown backquotes stay off by default.
 ;;
 ;; Soft wrap only changes how long lines are displayed, typing over a
 ;; selection inserts exactly the typed characters, and the right Option

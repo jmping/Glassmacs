@@ -202,6 +202,48 @@ Use it for commands that prompt, so the request can return first."
   (run-at-time 0 nil function)
   t)
 
+(defvar glassmacs-acceptance--profile-status nil
+  "Status of the last requested keyboard-profile transition.")
+
+(defun glassmacs-acceptance-keyboard-profile-status ()
+  "Return the last profile transition's progress and outcome.
+Unlike a synchronous preference-writing request, this function remains
+read-only; if a native menu AX query fails the actual keymap state is still
+observable independently from the acceptance process."
+  glassmacs-acceptance--profile-status)
+
+(defun glassmacs-acceptance-request-keyboard-profile (profile)
+  "Schedule a keyboard PROFILE change outside the process filter.
+Record scheduled/running/passed/failed phases in the isolated driver log.
+The harness must assert the final state, bindings and native menu separately."
+  (unless (memq profile '(glassmacs-hybrid traditional-emacs))
+    (error "Unsupported acceptance keyboard profile: %S" profile))
+  (setq glassmacs-acceptance--profile-status
+        (list :state 'scheduled :requested profile))
+  (glassmacs-acceptance--log "keyboard profile %S scheduled" profile)
+  (run-at-time
+   0.01 nil
+   (lambda ()
+     (setq glassmacs-acceptance--profile-status
+           (list :state 'running :requested profile))
+     (glassmacs-acceptance--log "keyboard profile %S entered setter" profile)
+     (condition-case err
+         (progn
+           (glassmacs-set-keyboard-profile profile)
+           (setq glassmacs-acceptance--profile-status
+                 (list :state 'passed :requested profile
+                       :active glassmacs-keyboard-profile))
+           (glassmacs-acceptance--log
+            "keyboard profile %S setter completed, active %S"
+            profile glassmacs-keyboard-profile))
+       ((error quit)
+        (setq glassmacs-acceptance--profile-status
+              (list :state 'failed :requested profile
+                    :error (error-message-string err)))
+        (glassmacs-acceptance--log "keyboard profile %S failed: %S"
+                                   profile err)))))
+  'scheduled)
+
 (defun glassmacs-acceptance-frames ()
   "Describe the live graphical frames."
   (mapcar (lambda (frame)

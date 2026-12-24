@@ -4,7 +4,7 @@
 > **Status:** Canonical  
 > **Owner:** Glassmacs maintainers  
 > **Effective date:** 2026-10-29  
-> **Last reviewed:** 2026-10-29  
+> **Last reviewed:** 2026-12-03  
 > **Coverage:** Every acceptance risk with its evidence, tests, automation and verification status  
 > **Supersedes:** None
 
@@ -62,16 +62,24 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 | [MIX-001](#mix-001) | Mixed documents: modes, shared R target, chunks, literal typing, spelling | P1 | `glassmacs:mixed-documents` | A | yes | yes | NOT RUN | NOT RUN |
 | [MIX-GUI-001](#mix-gui-001) | Mixed documents in the app: document menu and Command shortcuts | P1 | `glassmacs:mixed-documents` | C D | yes | partial | ci | NOT RUN |
 | [MIX-002](#mix-002) | Rendering and Shiny previews open their output | P1 | `glassmacs:mixed-documents` | A D | yes | partial | NOT RUN | NOT RUN |
-| [R-001](#r-001) | ESS, R and Quarto run from the app | P1 | `glassmacs:issue-34-other-risks` | A D | yes | partial | NOT RUN | NOT RUN |
+| [R-001](#r-001) | ESS, R and Quarto run from the app | P1 | `glassmacs:issue-34-other-risks` | A C D | yes | partial | NOT RUN | NOT RUN |
 | [RCONSOLE-001](#rconsole-001) | ESS consoles preserve configured frame and tab placement | P0 | `glassmacs:release-candidate-2885efd` | A D | yes | partial | NOT RUN | NOT RUN |
 | [RQUEUE-001](#rqueue-001) | R session state, queue controls and lifecycle dialogs are visible and agree | P0 | `glassmacs:pr98-usage-notes` | A D | yes | partial | NOT RUN | NOT RUN |
 | [SYNC-001](#sync-001) | Skim SyncTeX forward and inverse search | P2 | `glassmacs:issue-34-other-risks` | A D | yes | partial | NOT RUN | NOT RUN |
 | [DISPLAY-001](#display-001) | Multiple displays, Spaces, Stage Manager and scaling | P2 | `glassmacs:issue-34-other-risks` | D | yes | no | NOT RUN | NOT RUN |
-| [APPEAR-001](#appear-001) | Light and dark appearance changes | P2 | `glassmacs:issue-34-other-risks` | D | no | no | NOT RUN | NOT RUN |
+| [APPEAR-001](#appear-001) | Light and dark appearance changes | P2 | `glassmacs:issue-34-other-risks` | A D | partial | partial | NOT RUN | NOT RUN |
 | [SEC-001](#sec-001) | Developer ID signing, notarization and Gatekeeper | P0 | [Aquamacs #264](https://github.com/aquamacs-emacs/aquamacs-emacs/issues/264), `glassmacs:issue-34-other-risks` | A D | yes | partial | NOT RUN | NOT RUN |
 | [PERM-001](#perm-001) | No privacy permission prompts at launch | P2 | `glassmacs:issue-34-other-risks` | D | yes | no | NOT RUN | NOT RUN |
 | [UPSTREAM-001](#upstream-001) | NS scroll crash fixed after Emacs 31.1 (bug#81585) | P1 | `glassmacs:emacs-31-1-missing-ns-fixes` | D | no | no | NOT RUN | NOT RUN |
 | [UPSTREAM-002](#upstream-002) | NS freeze from events sent to a closed window, fixed after Emacs 31.1 (bug#72496) | P1 | `glassmacs:emacs-31-1-missing-ns-fixes` | C D | no | partial | ci | NOT RUN |
+| [SHARE-001](#share-001) | Explicit macOS Share keeps selected text and saved files in scope | P1 | `glassmacs:macos-share` | A B D | partial | partial | ci | NOT RUN |
+| [SPELL-004](#spell-004) | Native spelling and text substitutions do not modify commands or source | P0 | `policy:literal-text-entry` | A D | partial | partial | NOT RUN | NOT RUN |
+| [FILEMOVE-001](#filemove-001) | Rename or move a saved local document without losing data | P0 | `glassmacs:macos-document-lifecycle` | A D | partial | partial | NOT RUN | NOT RUN |
+| [DROP-001](#drop-001) | Native Finder file drop keeps literal paths and existing Cocoa ownership | P1 | `glassmacs:macos-native-drop` | A D | partial | partial | NOT RUN | NOT RUN |
+| [QL-001](#ql-001) | Saved local documents use macOS Quick Look without changing Emacs | P1 | `glassmacs:macos-quick-look` | A D | partial | partial | NOT RUN | NOT RUN |
+| [OPENWITH-001](#openwith-001) | Open With launches only an explicitly selected local macOS application | P1 | `glassmacs:macos-open-with` | A D | partial | partial | NOT RUN | NOT RUN |
+| [SERVICES-001](#services-001) | System Services use upstream GNU Emacs without a duplicate provider | P1 | `glassmacs:macos-services` | A D | partial | partial | NOT RUN | NOT RUN |
+| [A11Y-NATIVE-001](#a11y-native-001) | VoiceOver and native dialog focus for Share, Finder, Quick Look, Print and Services | P1 | `glassmacs:macos-accessibility` | D | partial | no | NOT RUN | NOT RUN |
 
 ## DIST-001
 
@@ -257,7 +265,7 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 
 - Evidence: [Aquamacs #235](https://github.com/aquamacs-emacs/aquamacs-emacs/issues/235)
 - Layers: A (batch), D (manual)
-- Tests: `ert:glassmacs-spelling-highlights-but-never-changes-typed-text`, `ert:glassmacs-spelling-document-check-accepts-skipped-words-for-session-only`
+- Tests: `ert:glassmacs-spelling-highlights-but-never-changes-typed-text`, `ert:glassmacs-spelling-review-protects-occurrences-not-word-types`
 - Manual: see [checklist](macos-acceptance-checklist.md#spell-002)
 
 ## SPELL-003
@@ -266,7 +274,7 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 
 - Evidence: `policy:literal-text-entry`
 - Layers: A (batch), D (manual)
-- Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-opt-in`
+- Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-can-be-disabled`
 - Manual: see [checklist](macos-acceptance-checklist.md#spell-003)
 
 ## REVERT-001
@@ -456,9 +464,9 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 **ESS, R and Quarto run from the app** (P1). Subprocesses need the imported PATH and the R installation's Quartz device.
 
 - Evidence: `glassmacs:issue-34-other-risks`
-- Layers: A (batch), D (manual)
-- Tests: `ert:glassmacs-ess-starts-r-and-evaluates-when-available`, `ert:glassmacs-chunks-run-in-a-real-r-session`
-- Not fully automated because: R is not installed on the macOS runner; ESS/R runs in the Linux integration job.
+- Layers: A (batch), C (GUI on local Mac), D (manual)
+- Tests: `ert:glassmacs-ess-starts-r-and-evaluates-when-available`, `ert:glassmacs-chunks-run-in-a-real-r-session`, `gui:packaged-live-ess-r-console`
+- Not fully automated because: Linux CI runs real ESS/R; packaged macOS has a dedicated GUI smoke scenario that remains NOT RUN until executed on a physical Mac with R installed. Quartz/Intel/multi-console remain manual gates.
 - Manual: see [checklist](macos-acceptance-checklist.md#r-001)
 
 ## RCONSOLE-001
@@ -500,10 +508,12 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 
 ## APPEAR-001
 
-**Light and dark appearance changes** (P2). Glassmacs does not yet follow the system appearance (deferred).
+**Light and dark appearance changes** (P2). Optional system appearance following is implemented in Lisp, but its actual Cocoa behavior, focus, theme preservation and multi-frame rendering have not been exercised on a physical Mac.
 
 - Evidence: `glassmacs:issue-34-other-risks`
-- Layers: D (manual)
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-appearance-default-is-manual`, `ert:glassmacs-appearance-no-global-theme-takeover`, `ert:glassmacs-appearance-system-refresh-idempotent`, `ert:glassmacs-appearance-system-can-switch-light-dark`, `ert:glassmacs-appearance-manual-never-switches`, `ert:glassmacs-appearance-macos-read-never-uses-shell`, `ert:glassmacs-appearance-toggle-timer-does-not-leak`
+- Not fully automated because: The source implements opt-in preference polling; static ERT checks do not verify actual Cocoa appearance notifications, display frames or custom theme persistence.
 - Manual: see [checklist](macos-acceptance-checklist.md#appear-001)
 
 ## SEC-001
@@ -542,3 +552,81 @@ Local GUI outcomes are recorded by `scripts/macos-gui-acceptance`; `scripts/acce
 - Tests: `gui:last-window-close-and-dock-reopen`, `gui:fullscreen-close-and-reopen`
 - Not fully automated because: The GUI scenarios close and reopen windows under deadlines, so a freeze fails them, but the race is not reliably reproducible.
 - Manual: see [checklist](macos-acceptance-checklist.md#upstream-002)
+
+## SHARE-001
+
+**Explicit macOS Share keeps selected text and saved files in scope** (P1). Sharing the wrong selection or file would disclose research contents; a native share service must be explicitly invoked.
+
+- Evidence: `glassmacs:macos-share`
+- Layers: A (batch), B (packaged app, static), D (manual)
+- Tests: `ert:glassmacs-sharing-selection-requires-active-region`, `ert:glassmacs-sharing-file-refuses-unvisited-and-dirty-buffers`, `ert:glassmacs-sharing-file-refuses-remote-and-missing`, `ert:glassmacs-sharing-rejects-unsupported-platform-before-process`, `py:test_validator_shell_entrypoint_runs_with_literal_python_heredoc`
+- Not fully automated because: The system Share picker requires actual physical GUI acceptance; CI verifies command policy and packaged helper, not user-visible delivery.
+- Manual: see [checklist](macos-acceptance-checklist.md#share-001)
+
+## SPELL-004
+
+**Native spelling and text substitutions do not modify commands or source** (P0). Automatic spelling correction or typography transformation can corrupt R, shell, Lisp, paths and markup.
+
+- Evidence: `policy:literal-text-entry`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-spelling-never-corrects-on-its-own`, `ert:glassmacs-spelling-while-typing-is-prose-only-and-can-be-disabled`, `ert:glassmacs-spelling-review-protects-occurrences-not-word-types`
+- Not fully automated because: Cocoa text input, input methods and system substitution settings cannot be certified by batch tests.
+- Manual: see [checklist](macos-acceptance-checklist.md#spell-004)
+
+## FILEMOVE-001
+
+**Rename or move a saved local document without losing data** (P0). File moves, especially across volumes or during external edits, can leave Emacs buffers and filesystem paths inconsistent.
+
+- Evidence: `glassmacs:macos-document-lifecycle`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-file-lifecycle-moves-saved-document-with-buffer-identity`, `ert:glassmacs-file-lifecycle-refuses-dirty-file-no-mutation`, `ert:glassmacs-file-lifecycle-refuses-remote-before-stat`, `ert:glassmacs-file-lifecycle-refuses-collisions-and-symlinks`, `ert:glassmacs-file-lifecycle-refuses-stale-source`, `ert:glassmacs-file-lifecycle-move-rolls-back-on-rename-buffer-failure`, `ert:glassmacs-file-lifecycle-refuses-invalid-new-name`
+- Not fully automated because: Source tests verify basic local-file/refusal/rollback behavior, but race conditions, aliases, multiple windows and cross-volume moves require real filesystem and Cocoa acceptance.
+- Manual: see [checklist](macos-acceptance-checklist.md#filemove-001)
+
+## DROP-001
+
+**Native Finder file drop keeps literal paths and existing Cocoa ownership** (P1). Drag and drop can open the wrong file, trigger unintended remote access, duplicate native windows or rewrite literal input.
+
+- Evidence: `glassmacs:macos-native-drop`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-native-dropped-files-are-local-deduplicated-and-ordered`, `ert:glassmacs-native-dropped-files-reject-mixed-remote-atomically`, `ert:glassmacs-native-dropped-files-refuse-missing-and-directories`, `ert:glassmacs-native-drag-drop-discovery-not-a-replacement-handler`
+- Not fully automated because: Explicit local-file opening fallback is tested; the actual Finder-to-Cocoa drag event and Pasteboard formats have not been tested on a physical Mac.
+- Manual: see [checklist](macos-acceptance-checklist.md#drop-001)
+
+## QL-001
+
+**Saved local documents use macOS Quick Look without changing Emacs** (P1). External previews must not silently save, render, transmit, open remote files or discard buffer edits.
+
+- Evidence: `glassmacs:macos-quick-look`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-native-quick-look-explicit-unchanged-file-only`, `ert:glassmacs-native-quick-look-refuses-tramp-without-probing`, `ert:glassmacs-native-quick-look-and-open-with-reject-stale-disk-files`
+- Not fully automated because: Unit tests confirm scope and argv only; actual Quick Look windows, focus, cancellation and document fidelity require physical Cocoa testing.
+- Manual: see [checklist](macos-acceptance-checklist.md#ql-001)
+
+## OPENWITH-001
+
+**Open With launches only an explicitly selected local macOS application** (P1). An application chosen for an external open must receive the intended saved local file and must not be inferred from executable source text.
+
+- Evidence: `glassmacs:macos-open-with`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-native-open-with-requires-existing-app-bundle`, `ert:glassmacs-native-open-with-passes-explicit-application-argv`, `ert:glassmacs-native-open-with-refuses-remote-file-and-app`, `ert:glassmacs-native-quick-look-and-open-with-reject-stale-disk-files`
+- Not fully automated because: Application selection and LaunchServices activation have not been accepted on an actual Mac.
+- Manual: see [checklist](macos-acceptance-checklist.md#openwith-001)
+
+## SERVICES-001
+
+**System Services use upstream GNU Emacs without a duplicate provider** (P1). A duplicated services provider could obscure the Cocoa system menu or send unintended selections outside Glassmacs.
+
+- Evidence: `glassmacs:macos-services`
+- Layers: A (batch), D (manual)
+- Tests: `ert:glassmacs-native-services-do-not-override-upstream-commands`
+- Not fully automated because: Upstream Services integration exists, but menu discovery, selection dispatch and recipients vary by physical Mac and installed services.
+- Manual: see [checklist](macos-acceptance-checklist.md#services-001)
+
+## A11Y-NATIVE-001
+
+**VoiceOver and native dialog focus for Share, Finder, Quick Look, Print and Services** (P1). Native adapters can lose focus or leave dialogs inaccessible even when a batch test passes.
+
+- Evidence: `glassmacs:macos-accessibility`
+- Layers: D (manual)
+- Manual: see [checklist](macos-acceptance-checklist.md#a11y-native-001)

@@ -11,7 +11,70 @@
 > **Verification note (2026-11-06):** This document describes its subject area, not a current PR integration queue. For implementation and acceptance evidence consult the [acceptance matrix](acceptance-matrix.md); native macOS GUI acceptance is local, not a GitHub CI gate. Historical milestones and dated claims below should not be interpreted as current release certification.
 
 
+## Unicode, special characters and file encodings (development candidate)
+
+Glassmacs now has a draft nonmutating character-review layer for editable
+text and code buffers. Review flags truly invisible characters, nonstandard
+spaces, text that cannot be represented in the buffer's selected file encoding,
+and a small, conservative set of typographic R operators and mixed-script
+confusables. Ordinary accented names, non-Latin text and typographic prose in
+UTF-8 buffers are **not** errors. Review is on by default where applicable
+and can be disabled per buffer with `M-x glassmacs-characters-mode`;
+`glassmacs-characters-auto-review` controls the default.
+
+The native **Edit → Character Tools** menu offers **Review Special
+Characters**, **Inspect Character**, **Replace with Plain Text**, **Convert
+Selection to Plain Text**, **Make Selection Compatible with Encoding**, and
+**Normalize Selection to Unicode NFC**. The R context menu also exposes
+character inspection and a per-character replacement. Conversion is always
+explicit, previewed in a separate buffer, requires confirmation, and is
+undoable. Characters without a reliable replacement are preserved. File
+encoding compatibility is checked against the selected target coding system,
+not an arbitrary ASCII-only rule. Bulk review is bounded for responsiveness.
+
+These are development-branch capabilities, not a claim of signed-app or
+physical Mac acceptance. The separate R semantic identifier analysis remains
+gated by execution provenance and has not been enabled by this work.
+
 ## ESS and R
+
+### Finding workflows and preferences
+
+The **Workflows** menu brings together categorized **Preferences**, the
+**R Session Manager**, saved SSH connections, research-job views and
+diagnostics. macOS's usual application **Preferences** item opens the same
+preferences browser. Edit common settings directly and use each row's **Save**
+button; **Reload settings** refreshes the form, asking before discarding
+unsaved edits. Advanced categories open the ordinary Emacs Customize editor,
+and a link opens the complete Customize interface. Existing Emacs menus and
+keyboard bindings remain available.
+
+The session manager shows live session IDs, queue state and optional labels.
+Each session has in-window controls and a **Session** menu to open its exact
+console or queue, rename it, or terminate it with confirmation. The manager
+shows the originating document's host, directory and explicit R target, and
+each console's Emacs host and directory; the latter is not an R `getwd()`
+query. Open the manager from a source document to explicitly link that document
+to a session. Linking does not submit commands. In an R source buffer, **New R
+Console and Link This Document** starts a new console and links it; switching
+consoles does not change the link.
+
+### Saved remote connections
+
+Use **Workflows → Remote Connections → Saved Connections** to add named SSH
+aliases and favorite absolute remote folders in an editable form. Entries are stored in the
+Glassmacs Customize file, not in SSH configuration, and contain no password.
+Opening the manager or editing an entry does not connect. **Open folder** or
+**Shell** explicitly connects through the existing TRAMP SSH helpers, so SSH
+configuration, host-key checks and authentication continue to apply. Mosh is
+an optional separate terminal action. These helpers do not themselves start
+remote R or durable jobs; the separate experimental R menu actions below do.
+Remote rendering and remote Shiny are not supported.
+
+Research jobs are experimental, opt-in and limited to the current Emacs
+session. Remembered build outputs are separately opt-in local path records,
+not durable jobs; neither feature implies remote execution. Rendering, Shiny,
+graphics and spelling still require their respective local tools or packages.
 
 Install ESS with **Glassmacs → Install R & Document Packages…** in the app,
 or `./scripts/bootstrap` from a source checkout; both run
@@ -27,9 +90,14 @@ session with `M-x glassmacs-r-start` (or the usual `M-x R`). ESS's existing
 `glassmacs-r-send-function`, and `glassmacs-r-send-buffer`.
 
 Set `glassmacs-r-executable` in `~/.config/glassmacs/custom.el` to override
-ESS's `inferior-ess-r-program` setting. No platform-specific R path is
-assumed. ESS provides completion, help, syntax highlighting, and project-aware
-session behavior.
+ESS's `inferior-ess-r-program` setting. Saving a change affects future R
+starts even if ESS is already loaded; running sessions are unchanged.
+Clearing it restores ESS's previous setting, normally `R` on PATH, without
+overwriting an independent ESS change. No platform-specific R path is assumed.
+SSH-hosted ESS sessions instead use `glassmacs-remote-r-executable`, defaulting
+to `R` on the remote PATH; customize it in Preferences → Remote connections
+and R if the remote host needs a specific command or path. ESS provides
+completion, help, syntax highlighting, and project-aware session behavior.
 
 ### R console window placement
 
@@ -147,6 +215,156 @@ multiple-device lifecycle remain unverified until the acceptance test
 runs on the built app.
 
 
+### Starting an SSH-hosted ESS R session (experimental)
+
+The **R > New Remote R Console…** action (or
+`M-x glassmacs-r-start-remote-session`) explicitly prompts for a configured
+OpenSSH host alias and an **absolute directory on that host**. It delegates
+process creation to ESS from a TRAMP SSH directory and then registers the
+result in the normal R session registry and FIFO queue. A source-buffer
+variant links the new console to the originating R document.
+
+The launch is opt-in: opening local R is unchanged. Source documents on a
+different remote host still need explicit cross-location approval before
+submitting code. Glassmacs does not synthesize remote shell commands, disable
+SSH host verification, automatically replay commands, or claim that an R
+process survives disconnection. Failed SSH/ESS launches report an error and
+do not modify source targets.
+
+**Verification limits:** automated tests mock the startup boundary and check
+TRAMP identity and failure handling. A genuine SSH host with R and compatible
+ESS/TRAMP startup behavior is required to establish real interactive remote R
+functionality; no such integration result has yet been obtained. The
+verification of console context alone cannot prove which binary is executing
+until the host's R prompt and execution are exercised end-to-end.
+
+### Remote R graphics artifacts and local retrieval (experimental)
+
+The remote artifact viewer is opt-in, uses TRAMP/OpenSSH and **does not**
+require X11 forwarding. Choose **R > Preview Remote Artifact…**, enter the
+configured SSH alias, project root and a project-relative PNG/JPEG/SVG/PDF
+(or HTML/text/CSV) path. Glassmacs verifies that the path remains within
+the remote project root even after resolving symlinks, that it is a regular
+file, and that it does not exceed the configured `glassmacs-r-artifacts-max-bytes`
+(default: 64 MiB). The Emacs viewer opens the selected remote file read-only.
+**R > Download Remote Artifact…** copies the same bounded artifact to an
+explicit **local** destination without replacing an existing file.
+
+**R > Preview Artifact from R Session…** resolves the currently selected
+remote ESS console, verifies that its current TRAMP location still matches
+its registered remote identity, and associates the preview with that
+session ID. **R > R Artifact History…** shows explicitly accessed artifacts
+and their recorded locations. It is in-memory navigation/provenance only,
+not automatic plot-device capture. Base graphics and ggplot2 may write
+files using standard R calls such as `png("plots/result.png")` or
+`pdf("plots/result.pdf")` followed by `dev.off()`; Glassmacs does not
+silently change the R graphics device. The user is responsible for selecting
+a relative path to an existing result.
+
+A durable `Rscript` job may produce files in its designated working
+directory and the same viewer can retrieve them. Transfers are explicit
+and bounded. Automated tests cover unsafe paths, oversized files, symlink
+escape, host/session identity and accidental overwrites; **no real remote
+R plot or Cocoa image/PDF preview has yet been verified**.
+
+### Durable remote Rscript jobs (experimental)
+
+A durable job is **not** an ESS R console. Choose **R > Submit Durable Remote
+Rscript Job…**, specify an SSH alias, a remote working directory, and a
+source `.R` file. Glassmacs copies the script into a private per-job
+directory under `.glassmacs-jobs/<job-id>/` and explicitly launches
+`Rscript --vanilla` through a detached remote driver. The driver writes
+`stdout.log`, `stderr.log`, `pid`, and a textual `status` marker.
+This is an opt-in server-side process and never uses the interactive R
+queue or automatically replays any source command.
+
+The remote launcher runs the copied script with its working directory set to
+the remote project directory supplied during submission, rather than the
+private metadata folder. Source files are not executed through ESS.
+
+Glassmacs stores a private local metadata index at
+`user-emacs-directory/r-jobs.json`, with mode 0600. It records job IDs,
+SSH aliases, remote working directories, and last observed states, but not
+R source, credentials, or output. **R > Durable Remote R Jobs…** can
+therefore list jobs from prior Glassmacs launches. Choose **R > Refresh
+Durable Job Status…** to query server-side markers explicitly; status is
+not polled continuously, and a stale `running` marker cannot prove the
+server process remains alive. **R > Inspect Remote Job ID…** works even
+when a job is absent from the local index. **R > Open Remote Job Log…**
+opens the stdout or stderr log through TRAMP.
+
+**R > Request Remote Job Cancellation…** creates a server-side
+`cancel-request` marker after confirmation. The detached driver polls for
+this marker and signals its own child Rscript process. Glassmacs never
+runs a guessed remote `kill <PID>` against an independently reused PID.
+Cancellation is best effort and must be verified via the final status;
+it does not guarantee termination of child processes spawned by R itself.
+
+**Limits and safety:** A lost connection during submission can leave the
+outcome uncertain. Do not blindly resubmit; inspect the remote job directory
+first. A missing status marker is unknown, not proof that a computation
+failed. No scheduler integration, guaranteed process survival across server
+reboots, reliable cancellation of subprocess trees, or GUI-tested macOS
+lifecycle is claimed.
+An opt-in real SSH/Rscript integration test is required before beta release.
+
+### Remote ESS disconnection and manual recovery (experimental)
+
+The R session registry distinguishes a remote ESS transport loss from an
+ordinary local R termination. A dead remote ESS process is marked
+**disconnected**, and its associated location remains visible. A command
+in flight is **uncertain** because it may have executed on the remote host;
+unsent queue entries become **orphaned**. Neither is automatically replayed.
+This does not assume that remote R itself exited: the server process may
+still exist, but the prior ESS connection is not safely attachable.
+
+Use **R > Disconnected R Sessions…** or
+`M-x glassmacs-r-list-disconnected-sessions` to inspect the retained records.
+Starting another remote console creates a **new session incarnation**;
+Glassmacs never associates it with the previous command queue or silently
+resumes source targets. The user must explicitly evaluate which computations
+completed and relink the appropriate source documents.
+
+**This is loss detection and safe manual recovery, not reattachment.**
+Durable remote jobs are a separate workstream with server-side ownership.
+
+### Remote execution development status
+
+The session identity and route-approval checks in PR #102 are purely local
+metadata and do not connect to SSH. The next stacked workstream (PR #103)
+will launch remote ESS explicitly. Until that implementation is independently
+validated, **a TRAMP-marked console directory is not evidence that R is
+executing remotely**. Existing local ESS behavior remains the default.
+
+### Execution location and cross-host routing
+
+A registered ESS console now records a **path-free execution-context identity**
+from its console directory at registration (local, or TRAMP method, host,
+user and port). The identity remains fixed if a buffer later changes its
+directory. This is a provenance hint, **not proof of a working remote R
+connection**: Glassmacs does not yet launch remote ESS sessions in this
+workstream. The R session health overview shows this location beside each
+session ID.
+
+For a remote source file, Glassmacs compares its TRAMP identity with the
+selected R console's recorded identity. If they differ, standard ESS source
+evaluation and editor-initiated queue submissions are blocked **before code
+is queued or sent**. No host is contacted to perform the comparison. Local
+source files may deliberately target either local or remote consoles.
+
+Cross-location evaluation can be useful when remote filesystems are mounted
+on several hosts, but it must be intentional: select the desired R console
+with **R > Link Console…**, then select **R > Approve Cross-Host R
+Target…**, and confirm the source and destination shown. The approval
+belongs only to that document, the specific R session ID and those two
+location identities. Linking another target or moving the source to
+another host invalidates it. Normal evaluation still uses ESS and the
+existing per-session command queue. Glassmacs does **not** map remote
+filesystem paths or transfer source files automatically in this slice.
+
+The location model does not change SSH configuration, weaken host-key
+checking, launch remote R, replay commands, or establish SSH connections.
+
 ### R session health overview
 
 Run `M-x glassmacs-diagnostics` for aggregate counts of live and paused R
@@ -240,6 +458,85 @@ one render runs at a time; starting another while one is running is refused.
 A missing executable is reported immediately. R packages such as `rmarkdown` or
 `knitr` must be installed in the selected R library.
 
+**Experimental research-build adapter (draft campaign #111):** Set
+`glassmacs-document-use-job-adapter` to non-nil to opt into per-document
+local R Markdown/Quarto job records and independent output logs. The default
+path remains the single-process renderer described above until the new
+adapter passes integrated and packaged-app acceptance. Each opt-in job records
+its source directory, status and reported output; local cancellation and
+concurrent jobs use the separate job API. The adapter deliberately refuses a
+remote source document rather than pretending that local Rscript/Quarto can
+execute safely across SSH. Remote document rendering is deferred until the
+#102 remote campaign is accepted.
+
+**Failure-state hardening:** Missing local renderer executables mark the attempted build as failed rather than leaving a pending record. Extremely short-lived subprocesses are reconciled after their per-job metadata is installed, with duplicate completion callbacks suppressed. This remains a local, opt-in adapter; packaged-app acceptance is required before changing the default.
+
+The experimental **Document** menu also provides **Open Last Build Output**,
+**Show Last Build Log**, **Show Build Status**, and **Cancel Document Build** for the source's own
+last job. The status inspector is a read-only snapshot of job ID, renderer,
+status, reported output, retained log and any recorded error; it does not
+poll, restart or open anything. Output association is in-memory and source-specific; it does not
+restore builds after restarting Glassmacs or treat a renamed document as
+identical. Cancel affects only that local job's owned process and does not
+promise termination of child process trees.
+
+**Opt-in local build history:** Set `glassmacs-document-remember-build-outputs`
+to non-nil to retain the last successful local output association for up to
+100 source documents in a private mode-0600 JSON index inside the Glassmacs
+profile. The index contains source/output paths, renderer type and time, but
+no code, logs or credentials. **Document → Open Remembered Build Output**
+explicitly checks and opens a remembered file, including after reopening the
+source document. It never restarts a build or automatically opens an output on
+startup. Remote source and output paths are excluded; a missing, changed or
+unreadable file is not silently reconstructed. This is not persistent job or
+project-session restoration.
+
+**Recent output navigation (experimental):** With
+`glassmacs-document-remember-build-outputs` enabled, run
+`M-x glassmacs-document-build-browse-recent-outputs` to choose a previously
+successful local output from the bounded private index. The picker shows the
+full source path, renderer kind and recorded time, disambiguating reports with
+the same basename in different projects. Nothing is opened until you select
+an entry, and missing outputs report an error rather than triggering a rebuild.
+Run `M-x glassmacs-document-build-forget-remembered-output` in a source buffer
+to forget that source's record after confirmation. This removes metadata only;
+the generated file remains on disk. The opt-in index is local-only, contains
+no commands or logs, and never restores or executes work automatically.
+
+**Research jobs dashboard (experimental):** With
+`glassmacs-document-use-job-adapter` enabled, choose
+**Document → Show Research Jobs…** or run
+`M-x glassmacs-document-jobs-show`. The read-only table lists up to
+100 jobs **from the current Emacs process only**, with status, renderer,
+stable job ID, full source path and reported output. Jobs are registered
+before local renderer startup so missing-executable failures remain visible;
+completed and cancelled jobs stay inspectable until the bounded index evicts
+them or Glassmacs exits. Refresh explicitly with **g**; **RET**/**l** displays
+a retained log, **o** explicitly opens a successful local output, and **c**
+asks before cancelling the selected running, owned local document or Shiny
+process. A remote/unknown process cannot be cancelled through this view.
+No command in the dashboard runs code, reconnects SSH, replays jobs, restores
+processes, or automatically opens files. Remote durable R jobs in draft
+#102 are **not** included; integration will require separate trusted-host
+acceptance. Shiny launch/reload use the same status view only when the adapter
+is enabled. Output history remains a separate, opt-in on-disk index.
+
+The **Document** menu also exposes **Browse Recent Build Outputs…** and
+**Forget Remembered Output…** when local output history is enabled.
+Forgetting asks confirmation and never removes the generated file.
+When opening an output after a successful build fails in the external
+viewer, the job retains its output path and opt-in history record; presentation
+failure does not change a successful render into a failed process.
+
+**Integrated acceptance protocol:** The real two-document build, isolation and remembered-output tests are included in `./scripts/test` and exercised when dependencies are present in the Linux ESS/R integration job. For candidate-specific native macOS, Quarto, Sweave, Shiny and trusted-SSH acceptance, record PASS/FAIL/NOT RUN evidence using [the integrated document acceptance runbook](research-document-integration-acceptance.md) and [issue #122](https://github.com/jmping/Glassmacs/issues/122). Passing CI does not certify Cocoa windows, actual viewer integration or remote disconnection behavior.
+
+**Sweave experimental adapter:** When the local job adapter is enabled,
+`glassmacs-knit-sweave-pdf` also uses a distinct job/log and associates the
+PDF reported by `knitr::knit2pdf()` with its `.Rnw` source. The legacy
+AUCTeX/Skim/Preview path remains the default. SyncTeX still points to the
+generated TeX source rather than reliably mapping inverse search into
+original Sweave chunks; that source-map problem remains a separate gate.
+
 ## Shiny
 
 From `app.R`, `ui.R`, or `server.R`, or a directory containing one of those
@@ -261,6 +558,24 @@ listening. Set `glassmacs-shiny-launch-browser` to nil to only report the
 address. **Open Shiny Preview** reopens it, **Reload Shiny App** restarts the
 last app after edits, and **Stop Shiny App** (`M-x glassmacs-shiny-stop`)
 terminates it. One app runs at a time.
+
+When the experimental document job adapter is enabled, a local Shiny process
+also receives a conservative job-status record (running, succeeded, failed,
+or cancelled). The recorded source is the captured app entry point (app.R or
+ui.R) or the exact interactive .Rmd/.qmd source, **never** whichever file is
+selected after launch. Explicit reload retains this source even when its
+buffer is closed. A process creation failure records a failed job; a very
+short-lived child is reconciled after registration. The existing localhost-only
+URL discovery, stop/reload and single-app ownership remain authoritative;
+this does not turn Shiny into a durable or remotely reattachable job. The source association is an in-memory
+status aid, not persistent project restoration.
+
+**Optional project context:** Setting `glassmacs-document-detect-project-root`
+to non-nil attaches the local upstream Emacs `project.el` root to new build
+context records. It does not change the current working directory, select an
+ESS session, enable remote execution, or establish source-to-output mapping.
+TRAMP/SSH project probing is skipped deliberately; remote project identity
+will require an explicit, separately reviewed trust and path model.
 
 R, the Shiny R package, Quarto, and document packages are external
 dependencies; their presence is not guaranteed by installing Glassmacs.

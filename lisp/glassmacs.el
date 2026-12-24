@@ -11,12 +11,17 @@
 (require 'glassmacs-sessions)
 (require 'glassmacs-r-queue)
 (require 'glassmacs-r-graphics)
+(require 'glassmacs-characters)
 (require 'glassmacs-r-ui)
 (require 'glassmacs-remote)
 (require 'glassmacs-documents)
 (require 'glassmacs-latex)
 (require 'glassmacs-chunks)
 (require 'glassmacs-spelling)
+(require 'glassmacs-r-semantic)
+(require 'glassmacs-sharing)
+(require 'glassmacs-native)
+(require 'glassmacs-file-lifecycle)
 (require 'glassmacs-workspace)
 (require 'glassmacs-frames)
 (require 'glassmacs-macos)
@@ -24,6 +29,8 @@
 (require 'glassmacs-shiny)
 (require 'glassmacs-appearance)
 (require 'glassmacs-aquamacs-toolbar)
+
+(glassmacs-menu-install-workflows)
 
 (setq custom-file (expand-file-name "custom.el" user-emacs-directory))
 ;; Glassmacs starts Emacs with -Q, so Emacs believes no init file was read
@@ -48,6 +55,7 @@
                             :warning))))
 (glassmacs-recovery-start)
 ;; After custom.el, so the user's environment preferences apply.
+(glassmacs-appearance-initialize)
 (glassmacs-environment-initialize)
 (glassmacs-spelling-configure)
 (glassmacs-editing-apply)
