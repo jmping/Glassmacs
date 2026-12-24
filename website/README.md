@@ -4,14 +4,16 @@ Source for **glassmacs.joshpasek.com**. This is a static Astro site served by Cl
 
 ## Local development
 
-Requires Node.js 20.19+ or 22.12+ (compatible with Astro 5).
+Requires Node.js 22.23.4 or later (Astro 7). `.node-version` names the version to use, also for Cloudflare.
 
 ```sh
 cd website
-npm install
+npm ci
 npm run dev
 npm run build
 ```
+
+Commit `package-lock.json` with every dependency change, so that all builds use the same packages.
 
 The output is `website/dist/`. No server runtime or secrets are required.
 
