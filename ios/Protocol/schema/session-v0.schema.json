@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Glassmacs mobile experimental protocol v0",
+  "description": "Specification draft for future authenticated host-to-client messages; not an exposed service.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/hello"
+    },
+    {
+      "$ref": "#/$defs/submit"
+    },
+    {
+      "$ref": "#/$defs/event"
+    }
+  ],
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "host_id",
+        "session_id",
+        "incarnation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "host_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "incarnation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "provider",
+        "document_id",
+        "revision",
+        "sha256_hex"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "document_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "sha256_hex": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    },
+    "hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "protocol_major",
+        "protocol_minor",
+        "capabilities"
+      ],
+      "properties": {
+        "kind": {
+          "const": "hello"
+        },
+        "protocol_major": {
+          "const": 0
+        },
+        "protocol_minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "submit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "request_id",
+        "target",
+        "source",
+        "operation",
+        "payload_utf8",
+        "payload_sha256_hex"
+      ],
+      "properties": {
+        "kind": {
+          "const": "submit"
+        },
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "operation": {
+          "enum": [
+            "line",
+            "selection",
+            "paragraph",
+            "buffer"
+          ]
+        },
+        "payload_utf8": {
+          "type": "string",
+          "maxLength": 1000000
+        },
+        "payload_sha256_hex": {
+          "$ref": "#/$defs/hash"
+        }
+      },
+      "description": "UTF-8 payload digest is distinct from the whole-document source revision; for a buffer operation the two SHA-256 values must match. Cross-field validation occurs in the agent, not this JSON schema."
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "cursor",
+        "event_type",
+        "incarnation"
+      ],
+      "properties": {
+        "kind": {
+          "const": "event"
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "event_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "incarnation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      }
+    }
+  }
+}
