@@ -115,7 +115,16 @@ glassmacs_install_windowless_key_monitor(void)
       id<GlassmacsEmacsView> view = glassmacs_hidden_emacs_view();
       if (view == nil)
         return event;
-      [view keyDown:event];
+      if (event.modifierFlags & NSEventModifierFlagCommand)
+        {
+          [view keyDown:event];
+          return nil;
+        }
+      // A plain keystroke must never edit the invisible selected document.
+      // Reopen a visible frame and consume the first event.
+      id delegate = NSApp.delegate;
+      if ([delegate respondsToSelector:@selector(newFrame:)])
+        [(id<GlassmacsApplicationReopen>) delegate newFrame:NSApp];
       return nil;
     }];
 }

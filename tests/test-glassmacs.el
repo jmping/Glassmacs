@@ -3251,7 +3251,7 @@ example) can run first and delay the sentinel."
   (with-temp-buffer
     (set-buffer-modified-p t)
     (let ((buffer (current-buffer)))
-      (cl-letf (((symbol-function 'glassmacs-recovery--documents)
+      (cl-letf (((symbol-function 'glassmacs-recovery--unsaved-documents)
                  (lambda () (list buffer)))
                 ((symbol-function 'glassmacs-recovery--quit-decision)
                  (lambda (_) '(cancel . nil)))
@@ -3264,7 +3264,7 @@ example) can run first and delay the sentinel."
   (with-temp-buffer
     (set-buffer-modified-p t)
     (let ((buffer (current-buffer)))
-      (cl-letf (((symbol-function 'glassmacs-recovery--documents)
+      (cl-letf (((symbol-function 'glassmacs-recovery--unsaved-documents)
                  (lambda () (list buffer)))
                 ((symbol-function 'glassmacs-recovery--quit-decision)
                  (lambda (_) '(discard . nil)))
@@ -3282,7 +3282,7 @@ example) can run first and delay the sentinel."
         (progn
           (with-current-buffer first (set-buffer-modified-p t))
           (with-current-buffer second (set-buffer-modified-p t))
-          (cl-letf (((symbol-function 'glassmacs-recovery--documents)
+          (cl-letf (((symbol-function 'glassmacs-recovery--unsaved-documents)
                      (lambda () (list first second)))
                     ((symbol-function 'glassmacs-recovery--quit-decision)
                      (lambda (_)
@@ -3305,7 +3305,7 @@ example) can run first and delay the sentinel."
         (progn
           (with-current-buffer first (set-buffer-modified-p t))
           (with-current-buffer second (set-buffer-modified-p t))
-          (cl-letf (((symbol-function 'glassmacs-recovery--documents)
+          (cl-letf (((symbol-function 'glassmacs-recovery--unsaved-documents)
                      (lambda () (list first second)))
                     ((symbol-function 'glassmacs-recovery--quit-decision)
                      (lambda (_)
@@ -3345,6 +3345,7 @@ example) can run first and delay the sentinel."
   (let* ((file (make-temp-file "glassmacs-crash-window-" nil ".txt" "clean"))
          (buffer (find-file-noselect file))
          (glassmacs-recovery-directory (make-temp-file "glassmacs-crash-index-" t))
+         (glassmacs-recovery--session-index nil)
          (glassmacs-recovery--last-snapshots (make-hash-table :test 'equal)))
     (unwind-protect
         (save-window-excursion
@@ -3356,7 +3357,8 @@ example) can run first and delay the sentinel."
                                                         (with-current-buffer buffer
                                                           (glassmacs-recovery--id))))))))
             (glassmacs-recovery--periodic-snapshot)
-            (let* ((index (glassmacs-recovery--read-index "crash.eldata"))
+            (let* ((index (glassmacs-recovery--read-index
+                           (glassmacs-recovery--session-index)))
                    (record (car (plist-get index :buffers))))
               (should (equal (plist-get record :file) file))
               (should-not (plist-get record :modified))

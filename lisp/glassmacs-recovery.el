@@ -47,6 +47,11 @@ snapshots are not silently deleted to make room."
   :type 'integer :group 'glassmacs-recovery)
 
 (defvar glassmacs-recovery--timer nil)
+(defvar glassmacs-recovery--save-quit-args nil)
+(defvar glassmacs-recovery--direct-quit-args nil)
+(defvar glassmacs-recovery--discard-ids nil)
+(defvar glassmacs-recovery--reported-failures nil
+  "Text of the last warning about documents that were not backed up.")
 (defvar glassmacs-recovery--last-snapshots (make-hash-table :test 'equal)
   "Cache of (buffer ID . (content hash . snapshot filename)).")
 (defvar glassmacs-recovery--save-reviewed-quit nil
@@ -57,27 +62,73 @@ snapshots are not silently deleted to make room."
 (defvar glassmacs-recovery--restoring nil)
 (defvar-local glassmacs-recovery--id nil)
 
-(defun glassmacs-recovery--eligible-p (&optional buffer)
-  "Return non-nil if BUFFER is an ordinary local document buffer.
-Never snapshot process buffers, remote files, or special buffers."
+;; One definition of a document serves every quit path.  Whether its text
+;; may be copied into the recovery directory is a separate, narrower
+;; question: a remote file is a document that quitting must ask about, but
+;; its contents are never written to the local disk.
+
+(defun glassmacs-recovery--base (buffer)
+  "Return the buffer that owns BUFFER's text.
+Polymode shows a document through indirect buffers, one per language."
+  (or (buffer-base-buffer buffer) buffer))
+
+(defun glassmacs-recovery--file (buffer)
+  "Return the file BUFFER's text is visiting, or nil."
+  (or (buffer-file-name buffer)
+      (buffer-file-name (glassmacs-recovery--base buffer))))
+
+(defun glassmacs-recovery--document-p (&optional buffer)
+  "Return non-nil if BUFFER holds a user's document, local or remote.
+This includes `*scratch*' and any buffer visiting a file, whatever its
+name.  Consoles, special buffers and internal buffers are not documents."
   (with-current-buffer (or buffer (current-buffer))
     (and (not (minibufferp))
          (not (get-buffer-process (current-buffer)))
-         (not (derived-mode-p 'special-mode 'comint-mode 'term-mode))
-         (not (string-prefix-p " " (buffer-name)))
-         (not (string-prefix-p "*" (buffer-name)))
-         (or (null buffer-file-name)
-             (not (file-remote-p buffer-file-name)))
-         (not (bound-and-true-p glassmacs-recovery-exclude)))))
+         (not (derived-mode-p 'special-mode 'comint-mode 'term-mode 'dired-mode))
+         (or (glassmacs-recovery--file (current-buffer))
+             (equal (buffer-name) "*scratch*")
+             (not (string-match-p "\\`[ *]" (buffer-name))))
+         t)))
+
+(defun glassmacs-recovery--eligible-p (&optional buffer)
+  "Return non-nil if BUFFER is a document that may be snapshotted.
+Never snapshot process buffers, remote files, or special buffers."
+  (with-current-buffer (or buffer (current-buffer))
+    (let ((file (glassmacs-recovery--file (current-buffer))))
+      (and (glassmacs-recovery--document-p)
+           (not (and file (file-remote-p file)))
+           (not (bound-and-true-p glassmacs-recovery-exclude))))))
+
+(defun glassmacs-recovery--select-documents (predicate)
+  "Return the live buffers satisfying PREDICATE, one for each document.
+Buffers that share their text count once.  Prefer the one the user sees
+over a hidden base buffer, whose name starts with a space."
+  (let ((hidden-p (lambda (buffer) (string-prefix-p " " (buffer-name buffer))))
+        (buffers (buffer-list))
+        seen selected)
+    (dolist (buffer (append (cl-remove-if hidden-p buffers)
+                            (cl-remove-if-not hidden-p buffers)))
+      (let ((base (glassmacs-recovery--base buffer)))
+        (when (and (not (memq base seen)) (funcall predicate buffer))
+          (push base seen)
+          (push buffer selected))))
+    (nreverse selected)))
 
 (defun glassmacs-recovery--documents ()
   "Return eligible live buffers; include clean file-backed buffers."
-  (cl-remove-if-not
+  (glassmacs-recovery--select-documents
    (lambda (buffer)
-     (with-current-buffer buffer
-       (and (glassmacs-recovery--eligible-p buffer)
-            (or buffer-file-name (buffer-modified-p)))))
-   (buffer-list)))
+     (and (glassmacs-recovery--eligible-p buffer)
+          (or (glassmacs-recovery--file buffer) (buffer-modified-p buffer))))))
+
+(defun glassmacs-recovery--unsaved-documents ()
+  "Return every document whose edits quitting would lose.
+Unlike `glassmacs-recovery--documents', include documents that cannot be
+snapshotted, such as remote files."
+  (glassmacs-recovery--select-documents
+   (lambda (buffer)
+     (and (buffer-modified-p buffer)
+          (glassmacs-recovery--document-p buffer)))))
 
 (defun glassmacs-recovery--ensure-directory ()
   "Create a private recovery directory or signal an error."
@@ -91,14 +142,26 @@ Never snapshot process buffers, remote files, or special buffers."
     (error "Glassmacs recovery directory is not writable")))
 
 (defun glassmacs-recovery--id ()
-  "Return a stable unique identifier for the current live buffer."
-  (or glassmacs-recovery--id
-      (setq glassmacs-recovery--id
-            (secure-hash 'sha256
-                         (format "%s:%s:%s:%s"
-                                 (emacs-pid) (float-time)
-                                 (random most-positive-fixnum)
-                                 (buffer-name))))))
+  "Return a stable unique identifier for the current document.
+Buffers that share their text share the identifier."
+  (with-current-buffer (glassmacs-recovery--base (current-buffer))
+    (or glassmacs-recovery--id
+        (setq glassmacs-recovery--id
+              (secure-hash 'sha256
+                           (format "%s:%s:%s:%s"
+                                   (emacs-pid) (float-time)
+                                   (random most-positive-fixnum)
+                                   (buffer-name)))))))
+
+(defun glassmacs-recovery--set-id (buffer id)
+  "Give BUFFER's document the recovered identifier ID."
+  (with-current-buffer (glassmacs-recovery--base buffer)
+    (setq-local glassmacs-recovery--id id)))
+
+(defun glassmacs-recovery--known-id (buffer)
+  "Return the identifier BUFFER's document already has, or nil."
+  (buffer-local-value 'glassmacs-recovery--id
+                      (glassmacs-recovery--base buffer)))
 
 (defun glassmacs-recovery--write-private (path content)
   "Atomically write CONTENT to PATH with owner-only permissions."
@@ -136,7 +199,8 @@ Never snapshot process buffers, remote files, or special buffers."
       (error "Refusing symlinked recovery index: %s" filename))
     (when (file-readable-p path)
       (with-temp-buffer
-        (insert-file-contents path)
+        (let ((coding-system-for-read 'utf-8-unix))
+          (insert-file-contents path))
         (let* ((read-eval nil)
                (data (read (current-buffer))))
           (skip-chars-forward " \t\r\n")
@@ -146,11 +210,190 @@ Never snapshot process buffers, remote files, or special buffers."
             (error "Invalid recovery index: %s" filename))
           data)))))
 
+;; Crash indexes.  Each session writes its own index, so a new session never
+;; replaces the list of unsaved work a crashed one left behind.  A session
+;; that ends normally removes its index; one that is still there, and whose
+;; session is not running, is unclaimed and is offered at the next startup.
+;; Versions before this one shared "crash.eldata", which is still offered.
+
+(defvar glassmacs-recovery--session-index nil
+  "Filename of this session's crash index, once chosen.")
+
+(defun glassmacs-recovery--session-index ()
+  "Return the filename of this session's own crash index."
+  (or glassmacs-recovery--session-index
+      (setq glassmacs-recovery--session-index
+            (format "crash-%s-%d-%06x.eldata"
+                    (format-time-string "%Y%m%dT%H%M%S" nil t)
+                    (emacs-pid) (random #x1000000)))))
+
+(defun glassmacs-recovery--process-start (pid)
+  "Return the start time of process PID in seconds, or nil if unknown."
+  (let ((start (alist-get 'start (process-attributes pid))))
+    (and start (float-time start))))
+
+(defun glassmacs-recovery--owner ()
+  "Describe this session, so another one can tell whether it still runs."
+  (list :pid (emacs-pid)
+        :start (glassmacs-recovery--process-start (emacs-pid))))
+
+(defun glassmacs-recovery--owner-running-p (owner)
+  "Return non-nil if the session OWNER describes is another live process.
+A process ID can be reused, so its start time must match when known."
+  (let ((pid (plist-get owner :pid))
+        (start (plist-get owner :start)))
+    (and (integerp pid)
+         (/= pid (emacs-pid))
+         (process-attributes pid)
+         (let ((actual (glassmacs-recovery--process-start pid)))
+           (or (not (numberp start)) (null actual)
+               (< (abs (- actual start)) 5))))))
+
+(defun glassmacs-recovery--crash-indexes ()
+  "Return the filenames of all crash indexes, newest first."
+  (when (file-directory-p glassmacs-recovery-directory)
+    (mapcar #'car
+            (sort (directory-files-and-attributes
+                   glassmacs-recovery-directory nil
+                   "\\`crash\\(?:-[-0-9A-Za-z]+\\)?\\.eldata\\'")
+                  (lambda (a b)
+                    (time-less-p (file-attribute-modification-time (cdr b))
+                                 (file-attribute-modification-time (cdr a))))))))
+
+(defun glassmacs-recovery--unclaimed-crash-indexes ()
+  "Return crash indexes left by sessions that ended abnormally, newest first.
+Report an unreadable index and leave it in place."
+  (cl-remove-if-not
+   (lambda (name)
+     (and (not (equal name glassmacs-recovery--session-index))
+          (condition-case err
+              (let ((data (glassmacs-recovery--read-index name)))
+                (and data
+                     (not (glassmacs-recovery--owner-running-p
+                           (plist-get data :owner)))))
+            (error
+             (display-warning 'glassmacs-recovery
+                              (format "Crash index %s skipped: %s" name
+                                      (error-message-string err))
+                              :warning)
+             nil))))
+   (glassmacs-recovery--crash-indexes)))
+
+(defun glassmacs-recovery--delete-index (name)
+  "Delete the index NAME.  Its snapshot files stay, unreferenced."
+  (let ((path (expand-file-name name glassmacs-recovery-directory)))
+    (when (file-exists-p path) (delete-file path))))
+
 (defun glassmacs-recovery--transaction-path ()
   "Return the durable in-flight recovery transaction path."
   (expand-file-name "transaction.eldata" glassmacs-recovery-directory))
 
+(defun glassmacs-recovery--resolve-marker ()
+  "Accept only a provable commit or rollback of an atomic index rename.
+Never write an index based on marker data.  Leave ambiguous cases for review."
+  (when (glassmacs-recovery--transaction-pending-p)
+    (let* ((tx (glassmacs-recovery--read-index "transaction.eldata"))
+           (index (plist-get tx :index))
+           (old (plist-get tx :old))
+           (new (plist-get tx :new))
+           (case-fold-search nil))
+      (unless (and (stringp index)
+                   (or (equal index "buffers.eldata")
+                       (string-match-p "\\`crash\\(?:-[-0-9A-Za-z]+\\)?\\.eldata\\'" index))
+                   (plist-member tx :old)
+                   (eq (plist-get new :version) 1)
+                   (plist-member new :buffers)
+                   (listp (plist-get new :buffers))
+                   (not (glassmacs-recovery--owner-running-p (plist-get tx :owner)))
+                   (let ((current (glassmacs-recovery--read-index index)))
+                     (and (or current
+                              (not (file-exists-p
+                                    (expand-file-name index glassmacs-recovery-directory))))
+                          (or (equal current old) (equal current new)))))
+        (error "Cannot reconcile recovery transaction. Inspect transaction.eldata"))
+      (delete-file (glassmacs-recovery--transaction-path)))))
+
+(defun glassmacs-recovery--set-marker-aside ()
+  "Rename an unsettled marker that no running session owns; return non-nil.
+Left in place, it would stop every later snapshot.  The indexes are intact,
+because each is replaced atomically, and the renamed record stays readable."
+  (let ((marker (glassmacs-recovery--transaction-path)))
+    (when (and (glassmacs-recovery--transaction-pending-p)
+               (not (file-locked-p marker))
+               (condition-case nil
+                   (not (glassmacs-recovery--owner-running-p
+                         (plist-get (glassmacs-recovery--read-index
+                                     "transaction.eldata")
+                                    :owner)))
+                 (error t)))
+      (rename-file marker
+                   (expand-file-name
+                    (format-time-string "unsettled-%Y%m%dT%H%M%S.eldata" nil t)
+                    glassmacs-recovery-directory)
+                   t)
+      t)))
+
+(defconst glassmacs-recovery--stale-lock-seconds 60
+  "Age after which a recovery write lock is considered abandoned.
+A write takes a fraction of a second.")
+
+(defun glassmacs-recovery--break-stale-lock (path)
+  "Delete the lock on PATH if the session that took it is long gone.
+Emacs cannot tell this by itself when the computer's name has changed, as
+it does on a Mac between networks, or when the process ID was reused."
+  (let* ((lock (make-lock-file-name path))
+         (attributes (and lock (file-attributes lock))))
+    (when (and attributes
+               (> (float-time (time-since
+                               (file-attribute-modification-time attributes)))
+                  glassmacs-recovery--stale-lock-seconds))
+      (delete-file lock))))
+
+(defun glassmacs-recovery--with-writer (function)
+  "Call FUNCTION while no other local Emacs process writes recovery data.
+Settle an interrupted transaction first."
+  (let ((path (glassmacs-recovery--transaction-path))
+        (create-lockfiles t))
+    (when (file-locked-p path)
+      (glassmacs-recovery--break-stale-lock path)
+      (when (file-locked-p path)
+        (error "Another recovery write is active")))
+    (cl-letf (((symbol-function 'ask-user-about-lock)
+               (lambda (&rest _) (error "Another recovery write is active"))))
+      (lock-file path))
+    (unwind-protect
+        (progn
+          (unless (eq t (file-locked-p path))
+            (error "Could not lock recovery directory"))
+          (glassmacs-recovery--resolve-marker)
+          (funcall function))
+      (unlock-file path))))
+
+(defun glassmacs-recovery--prune-replaced (old records)
+  "Remove only replaced versions of the same document after publication.
+Leave closed documents and unrelated orphans to the quarantine policy."
+  (let ((protected (glassmacs-recovery--protected-files)))
+    (dolist (record (plist-get old :buffers))
+      (let* ((id (plist-get record :id))
+             (name (plist-get record :snapshot))
+             (next (and id (cl-find id records :key (lambda (r) (plist-get r :id))
+                                   :test #'equal))))
+        (when (and (stringp id) (stringp name)
+                   (string-prefix-p (concat id "-") name)
+                   (string-suffix-p ".text" name)
+                   (equal name (file-name-nondirectory name))
+                   (plist-get next :snapshot)
+                   (not (member name protected)))
+          (let ((path (expand-file-name name glassmacs-recovery-directory)))
+            (when (and (not (file-symlink-p path)) (file-regular-p path))
+              (delete-file path))))))))
+
 (defun glassmacs-recovery--write-index-transaction (index records &optional windows)
+  "Publish RECORDS and WINDOWS under the recovery writer lock."
+  (glassmacs-recovery--with-writer
+   (lambda () (glassmacs-recovery--publish index records windows))))
+
+(defun glassmacs-recovery--publish (index records &optional windows)
   "Publish RECORDS to INDEX with an in-flight transaction marker.
 A failed publication retains the marker, preventing reclamation."
   (glassmacs-recovery--require-clean-transaction)
@@ -158,12 +401,18 @@ A failed publication retains the marker, preventing reclamation."
          (marker (glassmacs-recovery--transaction-path))
          (old (glassmacs-recovery--read-index index))
          (new (append (list :version 1 :buffers records)
-                      (when windows (list :windows windows)))))
+                      (when windows (list :windows windows))
+                      (when (equal index glassmacs-recovery--session-index)
+                        (list :owner (glassmacs-recovery--owner))))))
     (glassmacs-recovery--write-private
      marker (prin1-to-string
-             (list :version 1 :index index :old old :new new)))
+             (list :version 1 :index index :old old :new new
+                   :owner (glassmacs-recovery--owner))))
     (glassmacs-recovery--write-private target (prin1-to-string new))
-    (delete-file marker)))
+    (delete-file marker)
+    (when (and old (equal index glassmacs-recovery--session-index))
+      (with-demoted-errors "Glassmacs snapshot cleanup skipped: %S"
+        (glassmacs-recovery--prune-replaced old records)))))
 
 (defun glassmacs-recovery--transaction-pending-p ()
   "Return non-nil if an incomplete index transaction needs review."
@@ -183,10 +432,11 @@ A failed publication retains the marker, preventing reclamation."
                   "No pending recovery transaction")))
 
 (defun glassmacs-recovery--protected-files ()
-  "Return snapshot filenames referenced by either durable index.
-Fail rather than collect if an index cannot be parsed."
+  "Return snapshot filenames referenced by any durable index.
+Include the crash indexes of other sessions.  Fail rather than collect if
+an index cannot be parsed."
   (let (names)
-    (dolist (index '("buffers.eldata" "crash.eldata"))
+    (dolist (index (cons "buffers.eldata" (glassmacs-recovery--crash-indexes)))
       (dolist (record (plist-get (glassmacs-recovery--read-index index)
                                 :buffers))
         (let ((name (plist-get record :snapshot)))
@@ -209,7 +459,7 @@ Fail rather than collect if an index cannot be parsed."
                       directory-files-no-dot-files-regexp))))
 
 (defun glassmacs-recovery-reclaim ()
-  "Delete unreferenced snapshots only; preserve both recovery indexes.
+  "Delete unreferenced snapshots only; preserve every recovery index.
 Returns reclaimed bytes.  Never remove a file referenced by an index."
   (interactive)
   (glassmacs-recovery--ensure-directory)
@@ -248,11 +498,15 @@ Only reuse snapshots that remain protected by a durable index."
       (cdr cached))))
 
 (defun glassmacs-recovery--snapshot (buffer)
-  "Snapshot dirty BUFFER, reusing an unchanged protected snapshot."
+  "Snapshot dirty BUFFER, reusing an unchanged protected snapshot.
+Always copy the whole text, also when BUFFER is narrowed."
   (with-current-buffer buffer
     (let* ((id (glassmacs-recovery--id))
            (dirty (buffer-modified-p))
-           (text (and dirty (buffer-substring-no-properties (point-min) (point-max))))
+           (text (and dirty
+                      (save-restriction
+                        (widen)
+                        (buffer-substring-no-properties (point-min) (point-max)))))
            (bytes (and dirty (string-bytes (encode-coding-string text 'utf-8))))
            (hash (and dirty (secure-hash 'sha256 text)))
            (reuse (and dirty (glassmacs-recovery--snapshot-reference id hash)))
@@ -273,7 +527,8 @@ Only reuse snapshots that remain protected by a durable index."
           (glassmacs-recovery--write-private
            (expand-file-name filename glassmacs-recovery-directory) text))
         (puthash id (cons hash filename) glassmacs-recovery--last-snapshots))
-      (list :id id :name (buffer-name) :file buffer-file-name
+      (list :id id :name (buffer-name)
+            :file (glassmacs-recovery--file buffer)
             :modified dirty :snapshot filename :time (float-time)))))
 
 (defun glassmacs-recovery--manifest-path ()
@@ -301,7 +556,8 @@ Return the number of recorded buffers.  Never write original documents."
       (error "Refusing symlinked recovery manifest"))
     (when (file-readable-p path)
       (with-temp-buffer
-        (insert-file-contents path)
+        (let ((coding-system-for-read 'utf-8-unix))
+          (insert-file-contents path))
         (let ((read-eval nil))
           (let ((data (read (current-buffer))))
             (skip-chars-forward " \t\r\n")
@@ -330,9 +586,11 @@ Return the number of recorded buffers.  Never write original documents."
   (when (stringp id)
     (cl-find-if (lambda (candidate)
                   (and (buffer-live-p candidate)
-                       (equal (buffer-local-value
-                               'glassmacs-recovery--id candidate) id)))
-                (buffer-list))))
+                       (equal (glassmacs-recovery--known-id candidate) id)))
+                (let ((hidden-p (lambda (buffer)
+                                  (string-prefix-p " " (buffer-name buffer)))))
+                  (append (cl-remove-if hidden-p (buffer-list))
+                          (cl-remove-if-not hidden-p (buffer-list)))))))
 
 (defun glassmacs-recovery--restore-tab (frame record)
   "Restore one document tab RECORD in FRAME, without starting processes.
@@ -355,8 +613,7 @@ Return non-nil if the tab has any recoverable documents."
           (dolist (window (window-list frame 'never))
             (let* ((buffer (window-buffer window))
                    (id (and (buffer-live-p buffer)
-                            (buffer-local-value
-                             'glassmacs-recovery--id buffer)))
+                            (glassmacs-recovery--known-id buffer)))
                    (view (cl-find id (plist-get record :views)
                                   :key (lambda (entry)
                                          (plist-get entry :id))
@@ -366,8 +623,7 @@ Return non-nil if the tab has any recoverable documents."
                  (selected (and (stringp selected-id)
                                 (cl-find-if
                                  (lambda (window)
-                                   (equal (buffer-local-value
-                                           'glassmacs-recovery--id
+                                   (equal (glassmacs-recovery--known-id
                                            (window-buffer window))
                                           selected-id))
                                  (window-list frame 'never)))))
@@ -429,18 +685,62 @@ documents are skipped, without launching any R processes."
                       (set-frame-position frame left top)
                     (error nil)))))))))))
 
+(defun glassmacs-recovery--retire-index (name)
+  "Delete the restored index NAME once this session protects its documents.
+Take a snapshot first.  Keep NAME unless this session's own index covers
+every unsaved document NAME lists, so a second crash loses nothing."
+  (let ((unsaved (cl-remove-if-not
+                  (lambda (record) (plist-get record :modified))
+                  (plist-get (glassmacs-recovery--read-index name) :buffers))))
+    (when (or (null unsaved)
+              (and (glassmacs-recovery--periodic-snapshot)
+                   (let ((own (plist-get (glassmacs-recovery--read-index
+                                          (glassmacs-recovery--session-index))
+                                         :buffers)))
+                     (cl-every
+                      (lambda (record)
+                        (cl-some (lambda (mine)
+                                   (and (equal (plist-get mine :id)
+                                               (plist-get record :id))
+                                        ;; Protected, or saved since.
+                                        (or (plist-get mine :snapshot)
+                                            (not (plist-get mine :modified)))))
+                                 own))
+                      unsaved))))
+      (glassmacs-recovery--delete-index name)
+      t)))
+
 (defun glassmacs-recovery-restore-crash ()
-  "Restore the crash index without modifying the preserved-buffer index."
+  "Restore the documents of every session that ended abnormally.
+The preserved-buffer index is not modified."
   (interactive)
-  (let ((glassmacs-recovery--restoring-index
-         (or (glassmacs-recovery--read-index "crash.eldata")
-             (user-error "No crash-recovery index available"))))
-    (glassmacs-recovery-restore)))
+  (let ((names (or (glassmacs-recovery--unclaimed-crash-indexes)
+                   (user-error "No crash-recovery index available")))
+        (count 0))
+    (dolist (name names)
+      (let ((glassmacs-recovery--restoring-index
+             (glassmacs-recovery--read-index name)))
+        (cl-incf count (glassmacs-recovery-restore))))
+    (dolist (name names)
+      (glassmacs-recovery--retire-index name))
+    (when (called-interactively-p 'interactive)
+      (message "Restored %d documents from an earlier session" count))
+    count))
+
+(defun glassmacs-recovery-discard-crash ()
+  "Stop offering the documents of sessions that ended abnormally.
+Snapshot files are retained for manual recovery until explicit cleanup."
+  (interactive)
+  (let ((names (or (glassmacs-recovery--unclaimed-crash-indexes)
+                   (user-error "No crash-recovery index available"))))
+    (when (yes-or-no-p "Discard the crash-recovery list of unsaved documents? ")
+      (mapc #'glassmacs-recovery--delete-index names))))
 
 (defun glassmacs-recovery-restore ()
   "Restore preserved document buffers without executing process commands.
 Unsaved edits are restored in separate untitled buffers; original files are
-never overwritten.  Calling this repeatedly does not duplicate buffers."
+never overwritten.  Calling this repeatedly does not duplicate buffers.
+The preserved list is removed once this session protects its documents."
   (interactive)
   (let* ((manifest (or glassmacs-recovery--restoring-index
                        (glassmacs-recovery--read-manifest)))
@@ -462,21 +762,21 @@ never overwritten.  Calling this repeatedly does not duplicate buffers."
           (when (and (stringp id) (stringp name)
                      (or (null file) (and (stringp file)
                                           (not (file-remote-p file))))
-                     (not (cl-find id (buffer-list)
-                                   :key (lambda (buffer)
-                                          (buffer-local-value
-                                           'glassmacs-recovery--id buffer))
-                                   :test #'equal)))
+                     (not (glassmacs-recovery--buffer-for-id id)))
             (cond
              ((and dirty (stringp snapshot)
                    (equal snapshot (file-name-nondirectory snapshot))
                    (not (file-symlink-p snapshot-path))
                    (file-readable-p snapshot-path))
               (let ((buffer (generate-new-buffer
-                             (format "%s (Recovered)" name))))
+                             ;; A name such as *scratch* would mark the
+                             ;; recovered text as an internal buffer.
+                             (format "%s (Recovered)"
+                                     (string-trim name "[ *]+" "[ *]+")))))
                 (with-current-buffer buffer
-                  (insert-file-contents snapshot-path)
-                  (setq-local glassmacs-recovery--id id)
+                  (let ((coding-system-for-read 'utf-8-unix))
+                    (insert-file-contents snapshot-path))
+                  (glassmacs-recovery--set-id buffer id)
                   (setq-local buffer-file-name nil)
                   (setq-local glassmacs-recovery-source-file file)
                   (set-buffer-modified-p t))
@@ -484,8 +784,7 @@ never overwritten.  Calling this repeatedly does not duplicate buffers."
                 (cl-incf count)))
              ((and (not dirty) file (file-readable-p file))
               (let ((buffer (find-file-noselect file)))
-                (with-current-buffer buffer
-                  (setq-local glassmacs-recovery--id id))
+                (glassmacs-recovery--set-id buffer id)
                 (push buffer restored)
                 (cl-incf count))))))))
     ;; On confirmed startup recovery, reconstruct visible document frames.
@@ -498,6 +797,8 @@ never overwritten.  Calling this repeatedly does not duplicate buffers."
                  (fboundp 'glassmacs-present-buffer))
         (dolist (buffer (nreverse restored))
           (glassmacs-present-buffer buffer 'open 'new-frame))))
+    (when (and manifest (not glassmacs-recovery--restoring-index))
+      (glassmacs-recovery--retire-index "buffers.eldata"))
     (when (called-interactively-p 'interactive)
       (message "Restored %d preserved document buffers" count))
     count))
@@ -542,7 +843,8 @@ Snapshot files are retained for manual recovery until explicit cleanup."
     (if (not (file-exists-p path))
         nil
       (with-temp-buffer
-        (insert-file-contents path)
+        (let ((coding-system-for-read 'utf-8-unix))
+          (insert-file-contents path))
         (let* ((read-eval nil)
                (data (read (current-buffer))))
           (skip-chars-forward " \t\r\n")
@@ -666,19 +968,25 @@ A positive retain decision resets the review count for the item."
   "Offer preserved documents or crash snapshots on startup."
   (unless noninteractive
     (when (glassmacs-recovery--transaction-pending-p)
-      (display-warning 'glassmacs-recovery
-                       "Interrupted recovery transaction: automatic cleanup disabled"
-                       :warning))
+      (condition-case err
+          (glassmacs-recovery--with-writer #'ignore)
+        (error
+         (display-warning
+          'glassmacs-recovery
+          (if (glassmacs-recovery--set-marker-aside)
+              (concat "An interrupted recovery write could not be settled. "
+                      "Its record was set aside, and recovery continues.")
+            (error-message-string err))
+          :warning))))
     (glassmacs-recovery--quarantine-review)
-    (let ((manifest (glassmacs-recovery--manifest-path))
-          (crash (expand-file-name "crash.eldata" glassmacs-recovery-directory)))
-      (cond
-       ((and (file-readable-p manifest)
-             (y-or-n-p "Glassmacs has preserved document buffers. Restore them? "))
-        (glassmacs-recovery-restore))
-       ((and (file-readable-p crash)
-             (y-or-n-p "Glassmacs has crash-recovery snapshots. Review them? "))
-        (glassmacs-recovery-restore-crash))))))
+    ;; Offer both.  Answering one question must not hide the other list.
+    (when (and (file-readable-p (glassmacs-recovery--manifest-path))
+               (y-or-n-p "Glassmacs has preserved document buffers. Restore them? "))
+      (glassmacs-recovery-restore))
+    (when (glassmacs-recovery--unclaimed-crash-indexes)
+      (if (y-or-n-p "Glassmacs has crash-recovery snapshots. Review them? ")
+          (glassmacs-recovery-restore-crash)
+        (message "Kept.  Glassmacs menu > Restore Crash Snapshots opens them")))))
 
 (defun glassmacs-recovery--native-quit-decision (buffer)
   "Return (ACTION . APPLY-ALL) from a fresh macOS alert for BUFFER.
@@ -760,14 +1068,13 @@ A non-native fallback asks scope separately, defaulting to current file."
                            ?y))))
         (cons action all))))
 
-(defun glassmacs-recovery--quit-reviewed ()
-  "Review modified documents individually; never reuse checkbox state.
-Discard decisions are staged until quit, and restored if quit is vetoed."
-  (let ((dirty (cl-remove-if-not #'buffer-modified-p
-                                  (glassmacs-recovery--documents)))
-        (discard nil)
-        (apply-action nil)
-        (cancelled nil))
+(defun glassmacs-recovery--review-documents (dirty)
+  "Ask about each DIRTY document; never reuse checkbox state.
+Save the documents to be saved.  Return nil if the user canceled or a
+save failed, otherwise (t . DISCARD), where DISCARD lists the documents
+whose edits may be dropped.  Their modified flags are left alone."
+  (let ((discard nil)
+        (apply-action nil))
     (catch 'cancel
       (dolist (buffer dirty)
         (when (and (buffer-live-p buffer) (buffer-modified-p buffer))
@@ -775,10 +1082,7 @@ Discard decisions are staged until quit, and restored if quit is vetoed."
                                (cons apply-action nil)
                              (glassmacs-recovery--quit-decision buffer)))
                  (action (car decision)))
-            (when (eq action 'cancel)
-              (setq cancelled t)
-              (throw 'cancel nil))
-            (when (cdr decision)
+            (when (and (cdr decision) (not (eq action 'cancel)))
               (setq apply-action action))
             (pcase action
               ('save
@@ -789,42 +1093,57 @@ Discard decisions are staged until quit, and restored if quit is vetoed."
                        (error "Document remains modified")))
                  ((error quit)
                   (message "Quit canceled: %s" (error-message-string err))
-                  (setq cancelled t)
                   (throw 'cancel nil))))
               ('discard (push buffer discard))
-              (_ (setq cancelled t) (throw 'cancel nil)))))))
-    (if cancelled
-        (progn (message "Quit canceled") nil)
-      (unwind-protect
-          (progn
-            (dolist (buffer discard)
-              (when (buffer-live-p buffer)
-                (with-current-buffer buffer (set-buffer-modified-p nil))))
-            ;; Suppress Emacs's nine-choice prompt only after every document
-            ;; has been reviewed; other quit hooks still run.
-            (cl-letf (((symbol-function 'save-some-buffers)
-                       (lambda (&rest _) nil)))
-              (let ((glassmacs-recovery--save-reviewed-quit t))
-                (save-buffers-kill-emacs))))
-        (dolist (buffer discard)
-          (when (buffer-live-p buffer)
-            (with-current-buffer buffer (set-buffer-modified-p t))))))))
+              (_ (message "Quit canceled")
+                 (throw 'cancel nil))))))
+      (cons t discard))))
+
+(defun glassmacs-recovery--kill-emacs-reviewed (settled &optional discarded)
+  "Quit after every document in SETTLED was discarded or preserved.
+Clear their modified flags so that Emacs does not ask about them again,
+and restore the flags if the quit is vetoed."
+  (let ((glassmacs-recovery--discard-ids
+         (delq nil (mapcar #'glassmacs-recovery--known-id discarded)))
+        (settled (cl-remove-if-not
+                  (lambda (buffer)
+                    (and (buffer-live-p buffer) (buffer-modified-p buffer)))
+                  settled)))
+    (unwind-protect
+        (progn
+          (dolist (buffer settled)
+            (with-current-buffer buffer (set-buffer-modified-p nil)))
+          ;; Suppress Emacs's nine-choice prompt only after every document
+          ;; has been settled; other quit hooks still run.
+          (cl-letf (((symbol-function 'save-some-buffers)
+                     (lambda (&rest _) nil)))
+            (let ((glassmacs-recovery--save-reviewed-quit t))
+              (apply #'save-buffers-kill-emacs glassmacs-recovery--save-quit-args))))
+      (dolist (buffer settled)
+        (when (buffer-live-p buffer)
+          (with-current-buffer buffer (set-buffer-modified-p t)))))))
+
+(defun glassmacs-recovery--quit-reviewed ()
+  "Review modified documents individually, then quit.
+Discard decisions are staged until quit, and restored if quit is vetoed."
+  (when-let* ((review (glassmacs-recovery--review-documents
+                       (glassmacs-recovery--unsaved-documents))))
+    (glassmacs-recovery--kill-emacs-reviewed (cdr review) (cdr review))))
 
 (defun glassmacs-recovery--quit-preserving ()
   "Preserve every document, then quit without per-document prompts.
-If preservation fails, remain in Emacs and display the error."
+Ask only about unsaved documents that cannot be preserved, such as remote
+files.  If preservation fails, remain in Emacs and display the error."
   (condition-case err
-      (progn
+      (when-let* ((review (glassmacs-recovery--review-documents
+                           (cl-remove-if #'glassmacs-recovery--eligible-p
+                                         (glassmacs-recovery--unsaved-documents)))))
         (glassmacs-recovery-preserve)
-        ;; The built-in quit command prompts for modified buffers.
-        ;; After a durable snapshot, suppress only that document prompt;
-        ;; preserve other kill-emacs queries.
-        (let ((buffer-offer-save nil)
-              (save-silently t)
-              (glassmacs-recovery--save-reviewed-quit t))
-          (cl-letf (((symbol-function 'save-some-buffers)
-                     (lambda (&rest _) nil)))
-            (save-buffers-kill-emacs))))
+        (glassmacs-recovery--kill-emacs-reviewed
+         (append (cdr review)
+                 (cl-remove-if-not #'glassmacs-recovery--eligible-p
+                                   (glassmacs-recovery--unsaved-documents)))
+         (cdr review)))
     (error (message "Glassmacs quit canceled: %s" (error-message-string err))
            nil)))
 
@@ -920,20 +1239,22 @@ modified document, according to `glassmacs-preserve-open-buffers-on-quit'."
   "Prevent native or alternate quit paths from silently losing dirty documents.
 This hook runs for `kill-emacs' even if Cocoa bypasses Command-Q.
 When preservation is enabled, commit a fresh recovery index before allowing
-termination; when disabled, refuse a direct dirty-buffer termination."
-  (let ((dirty (cl-remove-if-not #'buffer-modified-p
-                                  (glassmacs-recovery--documents))))
+termination; when disabled, refuse a direct dirty-buffer termination.  A
+document that cannot be preserved, such as a remote file, always refuses."
+  (let ((dirty (glassmacs-recovery--unsaved-documents)))
     (cond
      ((null dirty) t)
-     (glassmacs-preserve-open-buffers-on-quit
+     (glassmacs-recovery--save-reviewed-quit t)
+     ((and glassmacs-preserve-open-buffers-on-quit
+           (cl-every #'glassmacs-recovery--eligible-p dirty))
       (condition-case err
           (progn (glassmacs-recovery-preserve) t)
         (error (message "Glassmacs blocked quit: %s"
                         (error-message-string err))
                nil)))
-     (glassmacs-recovery--save-reviewed-quit t)
      (t
-      (message "Glassmacs blocked direct quit with unsaved documents; use Save/Review or Quit Glassmacs")
+      (message "Glassmacs blocked direct quit with unsaved documents (%s); use Save/Review or Quit Glassmacs"
+               (mapconcat #'buffer-name dirty ", "))
       nil))))
 
 (defun glassmacs-recovery--reviewed-quit-advice (original &rest args)
@@ -944,12 +1265,22 @@ ORIGINAL and ARGS are used only for the guarded, already-reviewed quit."
       ;; that call via the GUI quit coordinator discarded its status and made
       ;; failing CI runs appear green.  Batch Emacs has no native quit dialog.
       (apply original args)
-    (glassmacs-recovery-quit)))
+    (let ((glassmacs-recovery--save-quit-args args))
+      (glassmacs-recovery-quit))))
+
+(defun glassmacs-recovery--direct-quit-advice (original &rest args)
+  "Preserve direct kill-emacs arguments (including restart) through review."
+  (cond
+   (noninteractive (apply original args))
+   (glassmacs-recovery--save-reviewed-quit
+    (apply original (or glassmacs-recovery--direct-quit-args args)))
+   (t (let ((glassmacs-recovery--direct-quit-args args))
+        (glassmacs-recovery-quit)))))
 
 (advice-add 'save-buffers-kill-emacs :around
             #'glassmacs-recovery--reviewed-quit-advice)
 (advice-add 'kill-emacs :around
-            #'glassmacs-recovery--reviewed-quit-advice)
+            #'glassmacs-recovery--direct-quit-advice)
 (add-hook 'kill-emacs-query-functions #'glassmacs-recovery--quit-safety-check)
 
 (defun glassmacs-recovery--tab-window-record (frame)
@@ -979,21 +1310,66 @@ buffers are not serialized or restarted."
                                           :point (window-point window)
                                           :start (window-start window)))))))
 
+(defun glassmacs-recovery--stored-tab-record (state)
+  "Read document views directly from an inactive tab's window STATE.
+Return (t . RECORD) if the state contains recognizable leaves, including
+tabs containing only special buffers. Return nil for unknown layouts."
+  (let (views selected seen)
+    (cl-labels ((position (value)
+                  (cond ((integerp value) value)
+                        ((markerp value) (marker-position value))
+                        (t 1)))
+                (visit (node)
+                  (when (and (consp node) (proper-list-p node))
+                    (let ((record (assq 'buffer (cl-remove-if-not #'consp node))))
+                      (if (and (memq 'leaf node) record)
+                          (progn
+                            (setq seen t)
+                            (let ((buffer (and (or (stringp (cadr record))
+                                                   (bufferp (cadr record)))
+                                               (get-buffer (cadr record)))))
+                              (when (and (buffer-live-p buffer)
+                                         (glassmacs-recovery--eligible-p buffer))
+                                (let ((id (with-current-buffer buffer
+                                            (glassmacs-recovery--id)))
+                                      (params (cddr record)))
+                                  (when (alist-get 'selected params)
+                                    (setq selected id))
+                                  (push (list :id id
+                                              :point (position (alist-get 'point params))
+                                              :start (position (alist-get 'start params)))
+                                        views)))))
+                        (mapc #'visit node))))))
+      (visit state))
+    (when seen
+      (setq views (nreverse views))
+      (cons t (when views
+                (list :buffers (delete-dups (mapcar (lambda (v) (plist-get v :id)) views))
+                      :selected selected :views views))))))
+
 (defun glassmacs-recovery--frame-tab-records (frame)
-  "Collect every recoverable tab in FRAME without changing final selection."
+  "Collect recoverable tabs without selecting inactive tabs when possible."
   (with-selected-frame frame
-    (if (not (and (bound-and-true-p tab-bar-mode)
-                  (> (length (funcall tab-bar-tabs-function frame)) 1)))
-        (list (glassmacs-recovery--tab-window-record frame))
-      (let ((original (1+ (tab-bar--current-tab-index)))
-            (count (length (funcall tab-bar-tabs-function frame)))
-            records)
-        (unwind-protect
-            (dotimes (index count)
-              (tab-bar-select-tab (1+ index))
-              (push (glassmacs-recovery--tab-window-record frame) records))
-          (tab-bar-select-tab original))
-        (nreverse records)))))
+    (let ((tabs (and (bound-and-true-p tab-bar-mode)
+                     (funcall tab-bar-tabs-function frame))))
+      (if (<= (length tabs) 1)
+          (list (glassmacs-recovery--tab-window-record frame))
+        (let ((original (1+ (tab-bar--current-tab-index)))
+              (index 0) records)
+          (dolist (tab tabs)
+            (cl-incf index)
+            (if (= index original)
+                (push (glassmacs-recovery--tab-window-record frame) records)
+              (let ((stored (glassmacs-recovery--stored-tab-record (alist-get 'ws (cdr tab)))))
+                (push (if stored (cdr stored)
+                        ;; Older or third-party tab implementations may lack
+                        ;; window state. Fall back to the existing lossless path.
+                        (unwind-protect
+                            (progn (tab-bar-select-tab index)
+                                   (glassmacs-recovery--tab-window-record frame))
+                          (tab-bar-select-tab original)))
+                      records))))
+          (nreverse records))))))
 
 (defun glassmacs-recovery--open-window-records ()
   "Record recoverable document tabs in visible frames without process data.
@@ -1024,25 +1400,71 @@ The :tabs field preserves tab order, including tabs without documents;
     (nreverse records)))
 
 (defun glassmacs-recovery--periodic-snapshot ()
-  "Best-effort snapshots for crash recovery; do not replace quit manifest."
+  "Best-effort snapshots for crash recovery; do not replace quit manifest.
+Write this session's own crash index only.  Return non-nil on success."
   (unless glassmacs-recovery--restoring
     (condition-case err
-        (progn
+        (let ((index (glassmacs-recovery--session-index))
+              (print-length nil)
+              (print-level nil))
           (glassmacs-recovery--ensure-directory)
-          (let ((records nil)
-                (windows (glassmacs-recovery--open-window-records)))
-            ;; Include clean, file-backed documents so a forced quit can
-            ;; reconstruct visible source windows, not just dirty snapshots.
+          ;; Include clean, file-backed documents so a forced quit can
+          ;; reconstruct visible source windows, not just dirty snapshots.
+          (let ((previous (plist-get (glassmacs-recovery--read-index index) :buffers))
+                (windows (glassmacs-recovery--open-window-records))
+                records failures)
             (dolist (buffer (glassmacs-recovery--documents))
-              (when (or (buffer-modified-p buffer)
-                        (and (buffer-file-name buffer)
-                             (not (file-remote-p (buffer-file-name buffer)))))
-                (push (glassmacs-recovery--snapshot buffer) records)))
-            (when (or records windows)
+              (condition-case problem
+                  (push (glassmacs-recovery--snapshot buffer) records)
+                (error
+                 (push (format "%s (%s)" (buffer-name buffer)
+                               (error-message-string problem)) failures)
+                 ;; Preserve the last good version, never label it current.
+                 (when-let* ((id (glassmacs-recovery--known-id buffer))
+                             (prior (cl-find id previous :test #'equal
+                                             :key (lambda (r) (plist-get r :id))))
+                             (snapshot (plist-get prior :snapshot)))
+                   (push prior records)))))
+            (cond
+             ((or records windows)
               (glassmacs-recovery--write-index-transaction
-               "crash.eldata" (nreverse records) windows))))
+               index (nreverse records) windows))
+             ((null failures) (glassmacs-recovery--delete-index index)))
+            ;; Snapshots repeat every idle minute; warn once per problem.
+            (setq failures (and failures (string-join (nreverse failures) ", ")))
+            (when (and failures
+                       (not (equal failures glassmacs-recovery--reported-failures)))
+              (display-warning 'glassmacs-recovery
+                               (concat "Latest edits not backed up: " failures)
+                               :warning))
+            (setq glassmacs-recovery--reported-failures failures)
+            (null failures)))
       (error (display-warning 'glassmacs-recovery
-                              (error-message-string err) :warning)))))
+                              (error-message-string err) :warning)
+             nil))))
+
+(defun glassmacs-recovery--end-session ()
+  "Remove this session's crash index when Glassmacs exits normally.
+Keep it if unsaved documents remain, as when macOS or a signal ends Emacs
+without a review; the next startup then offers them."
+  (when (and glassmacs-recovery--session-index
+             (not (glassmacs-recovery--unsaved-documents)))
+    (with-demoted-errors "Glassmacs could not remove its crash index: %S"
+      (glassmacs-recovery--delete-index glassmacs-recovery--session-index)))
+  ;; Run only after exit was accepted. Never remove a copy still referenced
+  ;; by a preserved or other crash index, even for an explicitly discarded ID.
+  (when (and glassmacs-recovery--discard-ids
+             (file-directory-p glassmacs-recovery-directory))
+    (with-demoted-errors "Glassmacs could not remove discarded snapshots: %S"
+      (glassmacs-recovery--with-writer
+       (lambda ()
+         (dolist (path (glassmacs-recovery--reclaimable-files))
+           (when (cl-some (lambda (id)
+                            (string-prefix-p (concat id "-") (file-name-nondirectory path)))
+                          glassmacs-recovery--discard-ids)
+             (delete-file path))))))))
+
+(add-hook 'kill-emacs-hook #'glassmacs-recovery--end-session)
 
 (defun glassmacs-recovery-start ()
   "Enable periodic snapshots without modifying visited files."
@@ -1054,7 +1476,6 @@ The :tabs field preserves tab order, including tabs without documents;
            #'glassmacs-recovery--periodic-snapshot))))
 
 (add-hook 'emacs-startup-hook #'glassmacs-recovery--startup)
-(glassmacs-recovery-start)
 
 (provide 'glassmacs-recovery)
 ;;; glassmacs-recovery.el ends here

@@ -48,7 +48,7 @@ This record transcribes the local Mac findings from [PR #98 comment 6728988129](
 
 - Branch: `integration/linked-window-presentations`, PR #98.
 - Tested commit: `6add72319794d5e8ed008d6a6a66adeb7b632f89`.
-- App: `/Users/jpasek/.copilot/session-state/93d78100-9186-45d0-ada8-6f700924f616/files/pr98-relocated/Glassmacs.app`.
+- App: `~/pr98-relocated/Glassmacs.app` (path abbreviated).
 - Archive: `/tmp/glassmacs-pr98-6add723/build/candidate-pr98/Glassmacs-PR98-candidate.zip`.
 - ZIP SHA-256: `9b2b6feed5e544dd115f543cea6245d08a5a28bce6f6aeaec4674c0ae393e5b8`.
 - Build validated and ad-hoc signed, **not notarized**. Installed app not replaced.

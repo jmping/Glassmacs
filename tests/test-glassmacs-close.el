@@ -107,7 +107,7 @@ The extra window means closing deletes a window rather than the frame."
 (ert-deftest glassmacs-native-and-emacs-quit-entry-points-are-intercepted ()
   (should (advice-member-p #'glassmacs-recovery--reviewed-quit-advice
                            'save-buffers-kill-emacs))
-  (should (advice-member-p #'glassmacs-recovery--reviewed-quit-advice
+  (should (advice-member-p #'glassmacs-recovery--direct-quit-advice
                            'kill-emacs)))
 
 (ert-deftest glassmacs-close-coordinator-view-cancel-preserves-layout ()

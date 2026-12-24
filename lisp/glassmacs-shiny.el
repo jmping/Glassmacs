@@ -132,6 +132,18 @@ starts the same app again, used by `glassmacs-shiny-reload'."
   (and buffer-file-name
        (member (file-name-nondirectory buffer-file-name) '("app.R" "ui.R" "server.R"))))
 
+(defun glassmacs-shiny--save-app-sources (directory)
+  "Require explicit saves for edited entry files before running DIRECTORY."
+  (dolist (file '("app.R" "ui.R" "server.R"))
+    (when-let* ((buffer (find-buffer-visiting (expand-file-name file directory))))
+      (with-current-buffer buffer
+        (when (buffer-modified-p)
+          (unless (y-or-n-p (format "Save %s before running Shiny? " file))
+            (user-error "Shiny launch canceled. %s has unsaved edits" file))
+          (save-buffer)
+          (when (buffer-modified-p)
+            (user-error "Shiny launch canceled. %s is still modified" file)))))))
+
 (defun glassmacs-shiny-start ()
   "Start the current local Shiny application using Rscript."
   (interactive)
@@ -140,6 +152,7 @@ starts the same app again, used by `glassmacs-shiny-reload'."
          (expression
           (format "shiny::runApp(appDir = %s, host = \"127.0.0.1\", launch.browser = FALSE)"
                   (glassmacs-r-quote directory))))
+    (glassmacs-shiny--save-app-sources directory)
     (glassmacs-shiny--start
      "local Shiny application" (list executable "-e" expression) directory
      (lambda ()

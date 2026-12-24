@@ -71,3 +71,9 @@ id = "DOC-LINKED-EXECUTION-PLAN"
 path = "docs/linked-presentation-execution-plan.md"
 category = "development"
 status = "informational"
+
+[[document]]
+id = "DOC-AUDIT-REMEDIATION-2026-12"
+path = "docs/audit-remediation-2026-12-23.md"
+category = "development"
+status = "informational"

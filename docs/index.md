@@ -69,3 +69,7 @@ See [documentation governance](documentation-governance.md) for the required PR 
 These documents are subordinate to the existing canonical architecture and acceptance authorities until formally promoted.
 
 - [Integration execution plan](linked-presentation-execution-plan.md) — DOC-LINKED-EXECUTION-PLAN; active PR #98 stage sequence, verification gates and progress ledger; informational until promoted.
+
+### December code audit
+
+- [Audit remediation and validation handoff](audit-remediation-2026-12-23.md) — DOC-AUDIT-REMEDIATION-2026-12; informational, records unverified implementation and outstanding acceptance gates.

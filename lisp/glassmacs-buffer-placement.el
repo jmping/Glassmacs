@@ -282,9 +282,8 @@ commands cannot accidentally inherit an earlier right-click target."
   (glassmacs-menu-install-dynamic-keys
    (lookup-key global-map [menu-bar window])
    '(glassmacs-move-buffer glassmacs-undo-move glassmacs-show-buffer))
-  (with-eval-after-load 'context-menu
-    (add-hook 'context-menu-functions
-              #'glassmacs-buffer-placement--context-menu)))
+  (add-hook 'context-menu-functions
+            #'glassmacs-buffer-placement--context-menu))
 
 (glassmacs-buffer-placement-install)
 

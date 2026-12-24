@@ -46,9 +46,12 @@ On macOS, preserve the source document by opening a new frame."
 
 (defun glassmacs--preferences-buffer-p (buffer _action)
   "Recognize Emacs Customize buffers without affecting ordinary documents."
-  (and (buffer-live-p buffer)
-       (with-current-buffer buffer
-         (derived-mode-p 'custom-mode))))
+  ;; Display rules can receive a name before Customize sets its mode.
+  (when-let* ((target (get-buffer buffer)))
+    (with-current-buffer target
+      (or (derived-mode-p 'Custom-mode)
+          (and (not buffer-file-name)
+               (string-prefix-p "*Customize" (buffer-name)))))))
 
 (defun glassmacs--display-preferences (buffer _alist)
   "Show BUFFER without replacing a document on graphical macOS."
@@ -80,8 +83,8 @@ selecting a dedicated frame first protects the source document."
                          (lambda (frame)
                            (let ((window (frame-selected-window frame)))
                              (and (window-live-p window)
-                                  (with-current-buffer (window-buffer window)
-                                    (derived-mode-p 'custom-mode)))))
+                                  (glassmacs--preferences-buffer-p
+                                   (window-buffer window) nil))))
                          (frame-list))))
          (target (or existing (and separate (make-frame)))))
     (if target
@@ -458,15 +461,28 @@ explicit Cancel aborts the frame or window close."
            (not (glassmacs--buffer-shown-elsewhere-p buffer windows))))
     (delete-dups (mapcar #'window-buffer windows)))))
 
+(defun glassmacs--exclusive-documents (buffers elsewhere-p)
+  "Return each base document in BUFFERS once, excluding shared views.
+ELSEWHERE-P checks each sibling, including indirect chunk buffers."
+  (let (documents)
+    (dolist (buffer buffers)
+      (when (buffer-live-p buffer)
+        (let ((base (or (buffer-base-buffer buffer) buffer)))
+          (when (glassmacs--ordinary-document-buffer-p base)
+            (cl-pushnew base documents)))))
+    (dolist (view (buffer-list))
+      (let ((base (or (buffer-base-buffer view) view)))
+        (when (and (memq base documents) (funcall elsewhere-p view))
+          (setq documents (delq base documents)))))
+    (nreverse documents)))
+
 (defun glassmacs--close-documents-in-windows (windows)
   "Close documents exclusive to WINDOWS, with all decisions made first.
 A canceled decision leaves every buffer alive and retains modified flags.
 Save operations may already have completed before a later cancellation."
-  (let* ((buffers (cl-remove-if-not
-                   (lambda (buffer)
-                     (and (glassmacs--ordinary-document-buffer-p buffer)
-                          (not (glassmacs--buffer-shown-elsewhere-p buffer windows))))
-                   (delete-dups (mapcar #'window-buffer windows))))
+  (let* ((buffers (glassmacs--exclusive-documents
+                   (mapcar #'window-buffer windows)
+                   (lambda (view) (glassmacs--buffer-shown-elsewhere-p view windows))))
          (discard nil))
     (if (catch 'canceled
           (dolist (buffer buffers)
@@ -627,12 +643,10 @@ Restore the original tab even if a tab-selection hook signals an error."
 All cancelable decisions precede document kills.  Saving a document
 may write to disk before a later cancellation.  An R process is ended
 only by an explicit, confirmed Terminate R, after the close succeeds."
-  (let ((documents (cl-remove-if-not
-                    (lambda (buffer)
-                      (and (glassmacs--ordinary-document-buffer-p buffer)
-                           (not (glassmacs--buffer-visible-in-other-frame-p
-                                 buffer frame))))
-                    buffers))
+  (let ((documents (glassmacs--exclusive-documents
+                    buffers
+                    (lambda (view)
+                      (glassmacs--buffer-visible-in-other-frame-p view frame))))
         (consoles (cl-remove-if-not
                    (lambda (buffer)
                      (and (glassmacs--live-r-console-p buffer)

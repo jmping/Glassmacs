@@ -294,18 +294,17 @@ Trailing dots are dropped, so a sentence's final period is not part of it."
 
 (defun glassmacs-spelling--skipped-words (start end)
   "Return the distinct words from START to END that checking should skip."
-  (let ((case-fold-search nil) words)
+  (let ((case-fold-search nil) (skipped (make-hash-table :test 'equal)) words)
     (save-excursion
       (goto-char start)
       (while (re-search-forward "[[:alpha:]]+" end t)
         (let ((word (match-string-no-properties 0)))
-          (when (and (not (member word words))
+          (when (and (not (gethash word skipped))
                      (glassmacs-spelling-skip-word-p (match-beginning 0)
                                                      (match-end 0)))
+            (puthash word t skipped)
             (push word words)))))
     words))
-
-(glassmacs-spelling-configure)
 
 (provide 'glassmacs-spelling)
 ;;; glassmacs-spelling.el ends here

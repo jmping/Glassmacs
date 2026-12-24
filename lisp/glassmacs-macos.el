@@ -234,6 +234,9 @@ does not provide a native macOS print dialog."
                     :button (:toggle . glassmacs-preserve-open-buffers-on-quit)))
       (define-key glassmacs-menu [restore-buffers]
         '(menu-item "Restore Preserved Buffers…" glassmacs-recovery-restore))
+      (define-key glassmacs-menu [restore-crash]
+        '(menu-item "Restore Crash Snapshots…" glassmacs-recovery-restore-crash
+                    :help "Reopen unsaved documents from a session that ended unexpectedly"))
       (define-key glassmacs-menu [keyboard-profile] keyboard-menu)
       (define-key keyboard-menu [hybrid]
         '(menu-item "Hybrid macOS / Emacs"
