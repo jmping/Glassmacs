@@ -134,6 +134,20 @@ An unresolved transaction marker is never automatically deleted; it blocks clean
 The startup review currently uses a compact prompt with an optional item list; richer recovery-specific Save/Discard/Cancel controls and end-to-end Cocoa GUI testing remain acceptance work.
 
 
+### One index per session, and one definition of a document (December 2026)
+
+This replaces the parts of the sections above that describe a single `crash.eldata`. It fixes findings C1 to C3 of the December 23, 2026 code audit.
+
+- **What quitting asks about:** every modified document, including `*scratch*` and remote files. A remote file is never copied to the local disk, so a preserving quit asks about it by name and preserves everything else without a question. Buffers that share their text, as Polymode's do, count once.
+- **What a snapshot holds:** the whole text, also when the buffer is narrowed.
+- **Crash indexes:** each session writes its own `crash-<time>-<pid>-<random>.eldata`. It records the process ID and start time, so an index whose session is still running is never offered. A normal exit removes the session's index. If unsaved documents remain at exit, as when a signal ends Emacs, the index stays and is offered at the next startup.
+- **Startup:** the preserved list and the crash lists are offered separately. Answering No keeps a list. **Glassmacs → Restore Crash Snapshots…** opens the crash lists later, and `M-x glassmacs-recovery-discard-crash` stops offering them.
+- **After a restore:** the old list is deleted only once the new session's own index covers every unsaved document in it.
+- An index named `crash.eldata` from an earlier version is still offered.
+
+Native macOS quit, logout and Dock behavior still need the manual checks in `docs/macos-acceptance-checklist.md`.
+
+
 ## PR #28 integration checkpoint — 2026-10-28
 
 **Automated validation:** commit `0f8353f0bb1ceda16dc041ed610dd37190b0247d` passed all three GitHub Actions jobs in run [40711222337](https://github.com/jmping/Glassmacs/actions/runs/40711222337): `emacs-batch`, `ess-r-integration`, and `macos-launcher`. The last job validates the launcher/build workflow, **not** native interactive recovery scenarios.

@@ -95,3 +95,9 @@ id = "DOC-VALIDATION-2026-11-26"
 path = "docs/validation-candidate-2026-11-26.md"
 category = "development"
 status = "informational"
+
+[[document]]
+id = "DOC-AUDIT-REMEDIATION-2026-12"
+path = "docs/audit-remediation-2026-12-23.md"
+category = "development"
+status = "informational"

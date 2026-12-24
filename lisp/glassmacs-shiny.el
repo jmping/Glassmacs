@@ -225,6 +225,18 @@ explicit user-requested reload function; no process is replayed on startup."
   (and buffer-file-name
        (member (file-name-nondirectory buffer-file-name) '("app.R" "ui.R" "server.R"))))
 
+(defun glassmacs-shiny--save-app-sources (directory)
+  "Require explicit saves for edited entry files before running DIRECTORY."
+  (dolist (file '("app.R" "ui.R" "server.R"))
+    (when-let* ((buffer (find-buffer-visiting (expand-file-name file directory))))
+      (with-current-buffer buffer
+        (when (buffer-modified-p)
+          (unless (y-or-n-p (format "Save %s before running Shiny? " file))
+            (user-error "Shiny launch canceled. %s has unsaved edits" file))
+          (save-buffer)
+          (when (buffer-modified-p)
+            (user-error "Shiny launch canceled. %s is still modified" file)))))))
+
 (defun glassmacs-shiny-start (&optional source-file)
   "Start the current local Shiny app, retaining SOURCE-FILE on reload.
 The app entry point is always app.R or ui.R, even when the selected buffer
@@ -240,6 +252,7 @@ visits server.R or an unrelated document in the same project."
          (expression
           (format "shiny::runApp(appDir = %s, host = \"127.0.0.1\", launch.browser = FALSE)"
                   (glassmacs-r-quote directory))))
+    (glassmacs-shiny--save-app-sources directory)
     (glassmacs-shiny--start
      "local Shiny application" (list executable "-e" expression) directory
      (lambda ()

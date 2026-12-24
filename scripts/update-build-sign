@@ -91,7 +91,7 @@ done
 identity=${GLASSMACS_SIGN_IDENTITY:-}
 if [ -z "$identity" ]; then
   identity=$(/usr/bin/security find-identity -v -p codesigning |
-    /usr/bin/grep 'Developer ID Application' | /usr/bin/awk '{print $2}' | /usr/bin/head -n 1)
+    /usr/bin/grep 'Developer ID Application' | /usr/bin/awk '{print $2}' | /usr/bin/head -n 1 || true)
 fi
 [ -n "$identity" ] || die "no Developer ID Application identity; set GLASSMACS_SIGN_IDENTITY"
 /usr/bin/security find-identity -v -p codesigning | /usr/bin/grep -Fq "$identity" ||
@@ -183,12 +183,26 @@ if [ "$install" = 1 ]; then
       die "Glassmacs is still running (unsaved work?); quit it and rerun with --install"
   fi
   if [ -e "$dest" ]; then
-    backup="/Applications/Glassmacs.backup-$(date +%Y%m%d-%H%M%S).app"
-    mv "$dest" "$backup"
-    printf 'Previous install kept at %s\n' "$backup"
+    backup="$artifacts/Glassmacs-previous-$stamp.zip"
+    /usr/bin/ditto -c -k --keepParent --sequesterRsrc "$dest" "$backup"
+    /usr/bin/unzip -tq "$backup" >/dev/null
+    # Keep the rollback copy outside Applications so Finder has one live app.
+    rollback=$(mktemp -d "$artifacts/.install-rollback.XXXXXXXX")
+    mv "$dest" "$rollback/Glassmacs.app"
+    printf 'Previous install archived at %s\n' "$backup"
   fi
-  /usr/bin/ditto "$app" "$dest"
-  /usr/bin/codesign --verify --deep --strict "$dest"
+  if ! /usr/bin/ditto "$app" "$dest" ||
+     ! /usr/bin/codesign --verify --deep --strict "$dest"; then
+    if [ -n "${rollback:-}" ]; then
+      # Preserve the failed copy for diagnosis and restore the previous app.
+      if [ -e "$dest" ]; then mv "$dest" "$rollback/Failed.app"; fi
+      mv "$rollback/Glassmacs.app" "$dest"
+    fi
+    die "installation failed; previous app restored if available"
+  fi
+  if [ -n "${rollback:-}" ]; then
+    rm -rf -- "$rollback"
+  fi
   printf 'Installed %s\n' "$dest"
 fi
 
